@@ -12,14 +12,25 @@ if TYPE_CHECKING:
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
 from global_var import *
-from task.graph_breakdown import decompose_dag_into_chains
-from collections import OrderedDict
 from sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
-from approach.approach_Eq import AccVarDist, SenVarDist
+from approach.approach_Eq import SenVarDist
 from sched.ref_alloc_search import TaskConstraints
 
-## Old defines
 
+def decompose_dag_into_chains(dag:nx.DiGraph, start_node, end_node, with_src_sink=True)-> List[List[Any]]:
+    chains = []
+
+    def dfs(node, path):
+        if node in end_node:
+            # remove the start and end nodes
+            # chains.append(path[1:-1])
+            chains.append(path)
+            return
+        for successor in dag.successors(node):
+            dfs(successor, path + [successor])
+
+    dfs(start_node, [start_node])
+    return chains
 
 
 def DistributeSlack(task_graph: DiGraph, task_dict:Dict[str, TaskBase], chains_info:List[Dict[str, Any]],

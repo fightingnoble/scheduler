@@ -14,11 +14,9 @@ if TYPE_CHECKING:
 
 import math
 from collections import OrderedDict, defaultdict
-import numpy as np
 from global_var import *
 from model.message.msg_dispatcher import MsgDispatcher
 from model.message.data_pipe import DataPipe
-from model.position_table import PosTableInt
 from model.performance import slack_comp
 
 from sched.runtime_legacy.monitor_agent import Monitor
@@ -56,9 +54,6 @@ def coleasing_alloc_1bin(
     # -----------------------
     event_range = hyper_p * (n_p+warmup)
     sim_range = hyper_p * (n_p+warmup+drain)
-    tab_temp_size = int(hyper_p//timestep)
-    # assert math.isclose(hyper_p, tab_temp_size*timestep, abs_tol=numerical_error_tol_abs), \
-    #         "hyper_p should be the multiple of timestep"
     sim_slot_num = int(sim_range/timestep)
     # glb_name_p_dict = {p.task.name:p for p in glb_p_list}
 
@@ -97,15 +92,11 @@ def coleasing_alloc_1bin(
         event_set.update({item[5]:None})
     event_set = sorted(event_set.keys())
     
-    # convergence flag
-    bin_size_ok = False
-    slot_ok = np.full(len(event_set), False)
     # some cache
     curr_items = [] # cache the current items
     pending_items = [] # cache the pending items
     max_core_num = _bin.num_resources # cache the max core number
     max_core_layout = {} # start, core_size, slot_num
-    position_recoder = PosTableInt(len(event_set)) # cache the current usage of the cores
     prev_t = 0
     cum_flops = {}
     process_dict = {p.pid:p for p in glb_p_list}
@@ -115,9 +106,6 @@ def coleasing_alloc_1bin(
     for curr_t in list(event_set):
         # curr_t = n_slot * timestep
         n_slot = int(curr_t/timestep)
-        tab_pointer = n_slot % tab_temp_size
-        hyper_p_n = int(n_slot/tab_temp_size)
-
         curr_n_period = int(curr_t/hyper_p)
         prev_n_period = int(prev_t/hyper_p)
         if warmup and prev_t == 0 and curr_n_period == 0:
@@ -176,17 +164,6 @@ def coleasing_alloc_1bin(
             else:
                 break
 
-        # get the current items
-        # use cache curr_items
-        # ordered_occupant_dict = _bin.index_occupy_by_id(n_slot)
-
-        # get the history placement of the current items
-        if bin_size_ok and slot_ok.all():
-            position_dict = position_recoder.get_record(n_slot)
-            
-
-        # vefify the legality of the placement of the history items
-
         # determine the placement of the pending items, as well as the bin size
 
         all_items = curr_items + pending_items
@@ -204,10 +181,6 @@ def coleasing_alloc_1bin(
             max_core_layout = [n_slot, {
                 item[1]:item[2] for item in all_items
             }, min({int(math.floor(item[5]/timestep)) for item in all_items}) - n_slot]
-
-        # update the position table
-        if bin_size_ok and slot_ok.all():
-            position_recoder.set_record(tab_pointer, position_dict)
 
         # place the pending items into the bin
 

@@ -125,5 +125,5 @@ def test_new_function_pickle_identity(path, name):
 
 def test_archived_chain_helper_uses_live_graph_decomposition():
     archive = importlib.import_module("sched.slack_estim_unused")
-    live = importlib.import_module("task.graph_breakdown")
+    live = importlib.import_module("sched.slack_estim")
     assert archive.get_chains_info.__globals__["decompose_dag_into_chains"] is live.decompose_dag_into_chains

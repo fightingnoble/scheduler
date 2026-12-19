@@ -561,7 +561,7 @@ if __name__ == "__main__":
     from task.task_cfg import load_taskint, create_init_p_list
     from task.task_cfg import affinity_cfg, task_graph_srcs, task_graph_ops, task_graph_sinks
     from task.task_cfg import creat_physical_graph, creat_logical_graph, init_depen, init_affinity, redist_ert_dll
-    from sched.global_sched import push_task_into_bins_new
+    from sched.global_sched_repack import push_task_into_bins_new
     from utils import input_parser
 
     args = input_parser()

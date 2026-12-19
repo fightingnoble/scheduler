@@ -2,7 +2,7 @@ from typing import Dict
 import warnings
 from task.task_cfg import gen_workloads
 from task.task_cfg import affinity_cfg
-from sched.global_sched import push_task_into_bins_new
+from sched.global_sched_repack import push_task_into_bins_new
 from task.task_agent import TaskInt
 from task.spec import Spec
 from model.message.msg_dispatcher import MsgDispatcher
@@ -441,7 +441,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
         repack_success = True  # scratch algorithm always succeeds (no repack mode)
     
     elif args.binpack_cfg["algorithm"] == "guided":
-        from sched.global_sched import coleasing_alloc_cluster
+        from sched.global_sched_alloc import coleasing_alloc_cluster
         from sched.pre_alloc_new import ResourceInsufficientError
 
         if not need_repack:
