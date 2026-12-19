@@ -7,9 +7,11 @@ if typing.TYPE_CHECKING:
 from collections import OrderedDict
 from utils import core_distr, elim_nume_error
 import functools
+import time
 import types
 from itertools import chain
 from warnings import warn
+from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from .approach_Eq import (
     sim_comp_time, 
     estimate_resource_requirement, 
@@ -20,6 +22,7 @@ from .approach_Eq import (
     time_gt,
 )
 from .approach_def import Acc_p, print_if_verbose
+from .exec_backend import IdealExecutionBackend, ReallocContext
 
 
 def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
@@ -67,8 +70,24 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     cond = cond1 or cond2      
     if cond:
         realloc = True
+        swt_lat = acc_p.swt_lat
+        backend = getattr(acc_p, "backend", None)
+        if backend is not None and type(backend) is not IdealExecutionBackend:
+            # Plan once so the backend prices exactly the allocation sched installs.
+            start = time.perf_counter()
+            next_alloc = acc_p.alloc_fn(curr_t, True)
+            elapsed = time.perf_counter() - start
+            ctx = ReallocContext(
+                partition_id=acc_p.id, partition_cap=acc_p.cap,
+                tile_buffer_size=GLB_BUFFER_SIZE_PER_CORE, dram_bw=BW_DRAM,
+                prev_alloc=acc_p.res_map.copy(), next_alloc=next_alloc.copy(),
+            )
+            swt_lat = backend.compute_realloc_latency(ctx)
+            acc_p._realloc_plan = (next_alloc, elapsed, swt_lat)
+            if swt_lat == 0:
+                return True  # Apply the plan without scheduling a zero-duration R.
         acc_p.sys_state = "R"
-        acc_p.running["R"] = cal_load(acc_p.swt_lat, 1) 
+        acc_p.running["R"] = cal_load(swt_lat, 1)
     else:
         realloc = False
         # self.sys_state = "S"
@@ -253,7 +272,8 @@ class PartitionConfig:
     """
     def __init__(
         self, num_partitions, cap_list, base_pwr_list, 
-        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None
+        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None,
+        exec_backend=None, comm_queue=None
         ):
         self.num_parts = num_partitions
         self.cap_list = cap_list
@@ -263,6 +283,8 @@ class PartitionConfig:
         self.mapped_node_list = mapped_node_list or [None]*num_partitions
         self.swt_lat_list = swt_lat_list or [None]*num_partitions
         self.T_hp = T_hp
+        self.exec_backend = exec_backend
+        self.comm_queue = comm_queue
 
 
 def acc_p_factory(
@@ -289,7 +311,11 @@ def acc_p_factory(
         assert cfg.mapped_node_list[i] is not None, "mapped_node_list is not None"
         
         # create acc_p instance
-        acc_p = Acc_p(f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i], stats_collector)
+        acc_p = Acc_p(
+            f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G,
+            cfg.mapped_node_list[i], stats_collector,
+            backend=cfg.exec_backend, comm_queue=cfg.comm_queue,
+        )
 
         # policy binding
         if policy in ["pglb", "glb"]:

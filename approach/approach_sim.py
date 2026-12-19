@@ -45,9 +45,11 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
     curr_t = -T_hp
     curr_hp = -2
     sim_hp = num_hp + 1
+    end_t = elim_nume_error(sim_hp * T_hp)
     stats_collector: StatisticsCollector = processors[0].stats_collector  # 假设共享
+    comm_queue = next((p.comm_queue for p in processors if getattr(p, "comm_queue", None) is not None), None)
 
-    while (G.nodes() or curr_hp < num_hp) or time_eq(curr_t, 0):
+    while G.nodes() or curr_hp < num_hp or time_eq(curr_t, 0) or comm_queue:
         # if curr_t != 0:
         #     print(f"\nmove from {pred_t} to {curr_t}\n") 
 
@@ -114,6 +116,10 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
             new_comp = proc.update_run(pred_t, curr_t)
             new_comp_dict[proc] = new_comp
 
+        if comm_queue:
+            for tr in comm_queue.pop_due(curr_t):
+                G.mark_edge_arrived(tr.src_task, tr.dst_task)
+
         # process the event, update the ready queue
         # sen_p0.update_ready(curr_t)
         # new_ready_list = acc_p0.update_ready(curr_t)
@@ -152,9 +158,18 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
         
         # status backup
         next_curr_t = time_add(curr_t, duation)
-        curr_t, pred_t = min(next_curr_t, next_timer_event, elim_nume_error(sim_hp * T_hp)), curr_t
+        next_t = min(next_curr_t, next_timer_event)
+        if comm_queue:
+            next_t = min(next_t, comm_queue.peek_next_time())
+        # A transfer can keep the simulation alive across the final boundary.
+        # Once there, allow its successors to run without reselecting end_t.
+        if time_lt(curr_t, end_t):
+            next_t = min(next_t, end_t)
+        elif next_t == float("inf"):
+            break
+        curr_t, pred_t = next_t, curr_t
         assert curr_t != pred_t
-        if time_eq(curr_t, sim_hp * T_hp):
+        if time_eq(curr_t, end_t) and not comm_queue:
             break
         if curr_t == next_timer_event:
             _, event_type = event_t.confirm_next_event(pred_t)

@@ -6,12 +6,14 @@ communication/NoC, and reallocation-overhead execution simulators.
 
 from __future__ import annotations
 
+import heapq
 from dataclasses import dataclass, field
 from typing import Dict, List, Protocol, Sequence, runtime_checkable
 
 from approach.approach_Eq import (
     elim_nume_error,
     sim_comp_time,
+    time_ltq,
     trasfer_realloc_as_task,
     update_task_progress,
 )
@@ -51,6 +53,30 @@ class CommTransfer:
     dst_task: str
     arrival_time: float
     payload_bytes: float = 0.0
+
+
+class CommEventQueue:
+    """Order transfers by absolute arrival time, preserving FIFO for ties."""
+
+    def __init__(self):
+        self._heap = []
+        self._seq = 0
+
+    def push(self, transfer: CommTransfer) -> None:
+        heapq.heappush(self._heap, (transfer.arrival_time, self._seq, transfer))
+        self._seq += 1
+
+    def peek_next_time(self) -> float:
+        return self._heap[0][0] if self._heap else float("inf")
+
+    def pop_due(self, curr_t: float) -> List[CommTransfer]:
+        due = []
+        while self._heap and time_ltq(self._heap[0][0], curr_t):
+            due.append(heapq.heappop(self._heap)[2])
+        return due
+
+    def __bool__(self) -> bool:
+        return bool(self._heap)
 
 
 @dataclass(frozen=True)
