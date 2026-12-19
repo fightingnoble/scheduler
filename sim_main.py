@@ -11,7 +11,6 @@ from sched.scheduling_table import SchedulingTableInt
 from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
 from model.resource_agent import Resource_model_int
 from sched.runtime_legacy.scheduler_agent import Scheduler
-from sched.runtime_legacy.monitor_agent import Monitor
 from utils import build_path_old, get_case_path_str
 from global_var import *
 from utils import core_distr, vectorized_core_allocation
@@ -321,7 +320,7 @@ def create_scheduler_elements_with_config(args, path_params, path_ctx, workload,
         
     Returns:
         tuple: (task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, 
-                scheduler_list, monitor_list, trace_path, sim_step)
+                scheduler_list, trace_path, sim_step)
     """
     cfg_para_dict, para_scan_group1, para_scan_group2, path_para_dict, \
     bin_path_format, trace_path_para, plot_path_para, csv_xlxs_root, case_pth = path_params
@@ -340,18 +339,16 @@ def create_scheduler_elements_with_config(args, path_params, path_ctx, workload,
     sim_step = elim_nume_error(1e-6 * args.timestepxus)
     
     task_spec, rsc_list, msg_dispatcher, \
-        a_data_pipe, w_data_pipe, scheduler_list, \
-            monitor_list, trace_path = create_common_scheduler_elements(
+        a_data_pipe, w_data_pipe, scheduler_list, trace_path = create_common_scheduler_elements(
                 args, trace_path_para, case_pth, 
                 hyper_p, glb_p_list, scheduler_args, 
-                sim_step, 
                 bin_list if bin_list else [SchedulingTableInt(num_cores, 1, 0, "bin_glb_dynamic")], 
                 path_ctx
                 )
 
 
     return (task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, 
-            scheduler_list, monitor_list, trace_path, sim_step)
+            scheduler_list, trace_path, sim_step)
 
 
 def build_simulation_env(args, workload, sim_step):
@@ -379,8 +376,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                        event_iter_dict, quantumSize, num_periods,
                        cfg_para_dict, physical_graph_nx, need_repack,
                        plot_path_para, path_ctx: PathContext,
-                       scheduler_list, monitor_list,
-                       msg_dispatcher,
+                       scheduler_list, msg_dispatcher,
                        a_data_pipe, w_data_pipe
                        ):
     """
@@ -429,8 +425,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
             num_cores, args.quantum_check_en, quantumSize,
             sim_step, hyper_p, args.exec_t_comp_ratioB,
 
-            scheduler_list, monitor_list,
-            msg_dispatcher,
+            scheduler_list, msg_dispatcher,
             a_data_pipe, w_data_pipe,
 
             num_periods, binpack_cfg=binpack_cfg_scratch,
@@ -454,10 +449,6 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                 glb_p_list, affinity_cfg, event_iter_dict,
                 None, args.quantum_check_en, quantumSize,
                 sim_step, hyper_p, split_ratio,
-
-                scheduler_list, monitor_list,
-                msg_dispatcher,
-                a_data_pipe, w_data_pipe,
 
                 num_periods, binpack_cfg=binpack_cfg_guided,
                 job_graph=physical_graph_nx,
@@ -517,8 +508,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                         num_cores, args.quantum_check_en, quantumSize,
                         sim_step, hyper_p, args.exec_t_comp_ratioB,
 
-                        scheduler_list, monitor_list,
-                        msg_dispatcher,
+                        scheduler_list, msg_dispatcher,
                         a_data_pipe, w_data_pipe,
 
                         num_periods, binpack_cfg=binpack_cfg_local,
@@ -573,7 +563,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
 def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_list):
     """初始化 global_sched 系列方法的公用组件 + 仿真环境，返回执行句柄。
 
-    封装 step 4-5：创建统一接口所需的公用组件（Scheduler/Monitor/msg_dispatcher/
+    封装 step 4-5：创建 scratch 和非 fixcore repack 所需的组件（Scheduler/msg_dispatcher/
     a_data_pipe/w_data_pipe）+ 仿真环境，绑定到闭包。调用句柄即执行 perform_bin_packing。
 
     句柄属性：
@@ -587,7 +577,7 @@ def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_
         args, path_params, path_ctx, workload, num_cores, bin_list
     )
     _, _, msg_dispatcher, a_data_pipe, w_data_pipe, \
-        scheduler_list, monitor_list, _, sim_step = sched_elements
+        scheduler_list, _, sim_step = sched_elements
     # step 5: 仿真环境
     num_periods, _, quantumSize, _, event_iter_dict = build_simulation_env(args, workload, sim_step)
     # path_params 解包（绑定闭包）
@@ -600,7 +590,7 @@ def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_
             event_iter_dict, quantumSize, num_periods,
             cfg_para_dict, physical_graph_nx, need_repack,
             plot_path_para, path_ctx,
-            scheduler_list, monitor_list, msg_dispatcher, a_data_pipe, w_data_pipe,
+            scheduler_list, msg_dispatcher, a_data_pipe, w_data_pipe,
         )
     pack.sim_step = sim_step
     pack.num_periods = num_periods
@@ -639,7 +629,7 @@ def preprocess_args(args):
         else:
             args.binpack_cfg["core_size"] = "specified"
 
-def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, glb_p_list, scheduler_args, sim_step, bin_list, path_ctx: PathContext):
+def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, glb_p_list, scheduler_args, bin_list, path_ctx: PathContext):
     # ======================== path settings ================
     trace_path = get_trace_path(args, trace_path_para, case_pth, path_ctx)
     scheduler_args.update({"trace_path": trace_path})
@@ -654,8 +644,7 @@ def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, g
     w_data_pipe = DataPipe("weight", len(bin_list), jitter_sim_para=args.jitter_sim_para, seed=args.seed)
     scheduler_list = [Scheduler(bin_list[idx], args.e2e_latency, hyper_p, glb_p_list, 
                                         res_cfg=rsc_list[idx], **scheduler_args) for idx in range(len(bin_list))]
-    monitor_list = [Monitor(_SchedTab.num_resources, int(3*hyper_p/sim_step), id=_SchedTab.id, name=_SchedTab.name) for _SchedTab in bin_list]
-    return task_spec,rsc_list,msg_dispatcher,a_data_pipe,w_data_pipe,scheduler_list,monitor_list, trace_path
+    return task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, scheduler_list, trace_path
 
 def get_trace_path(args, trace_path_para, case_pth, path_ctx: PathContext):
     # 使用旧方法生成路径

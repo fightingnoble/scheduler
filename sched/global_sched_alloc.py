@@ -15,12 +15,8 @@ if TYPE_CHECKING:
 import math
 from collections import OrderedDict, defaultdict
 from global_var import *
-from model.message.msg_dispatcher import MsgDispatcher
-from model.message.data_pipe import DataPipe
 from model.performance import slack_comp
 
-from sched.runtime_legacy.monitor_agent import Monitor
-from sched.runtime_legacy.scheduler_agent import Scheduler
 from sched.bin_ops import new_bin, get_initlist_and_biniter
 from sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
 from sched.bin_ops import bin_iter_list
@@ -38,11 +34,6 @@ def coleasing_alloc_1bin(
         glb_p_list: List[ProcessInt], affinity, event_iter_dict:Dict,
         total_cores:int, quantum_check_en, quantumSize, 
         timestep, hyper_p, old_flops_relase_rate,
-
-        scheduler_list: List[Scheduler], monitor_list:List[Monitor],
-        msg_dispatcher:MsgDispatcher=None, # msg_pipe:Message=Message(),
-        a_data_pipe:DataPipe=None,
-        w_data_pipe:DataPipe=None, 
 
         n_p=1, binpack_cfg:Dict=default_binpack_cfg,
         show_warnings=True, 
@@ -218,11 +209,6 @@ def coleasing_alloc_cluster(
         total_cores:int, quantum_check_en, quantumSize, 
         timestep, hyper_p, quantile,
 
-        scheduler_list: List[Scheduler], monitor_list:List[Monitor],
-        msg_dispatcher:MsgDispatcher=None, # msg_pipe:Message=Message(),
-        a_data_pipe:DataPipe=None,
-        w_data_pipe:DataPipe=None, 
-
         n_p=1, binpack_cfg:Dict=default_binpack_cfg,
         job_graph:DiGraph=None, n_partition:int=9999,
         show_warnings=True, 
@@ -238,10 +224,6 @@ def coleasing_alloc_cluster(
         glb_p_list, affinity, event_iter_dict,
         total_cores, quantum_check_en, quantumSize, 
         timestep, hyper_p, quantile,
-
-        scheduler_list, monitor_list,
-        msg_dispatcher,
-        a_data_pipe, w_data_pipe,
 
         n_p, binpack_cfg, 
         show_warnings, 

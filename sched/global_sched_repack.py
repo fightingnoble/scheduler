@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from task.task_agent import ProcessInt
     from typing import List, Dict
+    from sched.runtime_legacy.scheduler_agent import Scheduler
     from sched.scheduling_table import SchedulingTableInt
 
 from global_var import *
@@ -20,9 +21,8 @@ from model.message.message_handler import message_trigger_event_new
 from model.streaming_processing.wartermark_strategy import WatermarkStrategy
 from model.message.data_pipe import DataPipe
 
-from sched.runtime_legacy.monitor_agent import Monitor
-from sched.runtime_legacy.scheduler_agent import Scheduler, check_miss, check_complete
-from sched.runtime_legacy.scheduler_agent import data_pipe_read, pendingToReady
+from sched.runtime_legacy.state_trans import check_complete, check_miss, pendingToReady
+from sched.runtime_legacy.sched_utils import data_pipe_read
 from sched.pre_alloc_new import glb_alloc_new2
 from sched.bin_ops import new_bin, get_initlist_and_biniter
 
@@ -38,7 +38,7 @@ def push_task_into_bins_new(
         total_cores:int, quantum_check_en, quantumSize, 
         timestep, hyper_p, quantile,
 
-        scheduler_list: List[Scheduler], monitor_list:List[Monitor],
+        scheduler_list: List[Scheduler],
         msg_dispatcher:MsgDispatcher=None, # msg_pipe:Message=Message(),
         a_data_pipe:DataPipe=None,
         w_data_pipe:DataPipe=None, 
@@ -69,7 +69,7 @@ def push_task_into_bins_new(
 
     glb_name_p_dict = {p.task.name:p for p in glb_p_list}
 
-    sched, monitor,  msg_queue = scheduler_list[0], monitor_list[0], msg_dispatcher.queues[0]
+    sched = scheduler_list[0]
     inactive_list:List[ProcessInt] = sched.inactive_list
     for _p in glb_p_list:
         if _p not in inactive_list:

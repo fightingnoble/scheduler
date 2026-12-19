@@ -10,7 +10,6 @@ from global_var import elim_nume_error
 from sched.scheduling_table import SchedulingTableInt
 from task.task_agent import ProcessInt
 from sched.runtime_legacy.scheduler_agent import Scheduler
-from sched.runtime_legacy.monitor_agent import Monitor
 from sched.global_sched_alloc import default_binpack_cfg
 from model.message.msg_dispatcher import MsgDispatcher
 from model.message.data_pipe import DataPipe
@@ -21,7 +20,7 @@ def test_mem_planner(
         total_cores:int, quantum_check_en, quantumSize, 
         timestep, hyper_p, exec_t_comp_ratioB,
 
-        scheduler_list: List[Scheduler], monitor_list:List[Monitor],
+        scheduler_list: List[Scheduler],
         msg_dispatcher:MsgDispatcher=None, # msg_pipe:Message=Message(),
         a_data_pipe:DataPipe=None,
         w_data_pipe:DataPipe=None, 

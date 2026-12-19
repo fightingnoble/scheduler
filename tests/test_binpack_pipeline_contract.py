@@ -254,7 +254,7 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
     sentinels = {name: object() for name in (
         "args", "path_ctx", "workload", "num_cores", "initial_bin_list",
         "task_spec", "resource_list", "message_dispatcher", "activation_pipe",
-        "weight_pipe", "scheduler_list", "monitor_list", "trace_path", "sim_step",
+        "weight_pipe", "scheduler_list", "trace_path", "sim_step",
         "num_periods", "warmup", "quantum_size", "event_range", "event_iter_dict",
         "cfg_params", "scan_group_1", "scan_group_2", "path_params", "bin_format",
         "trace_params", "plot_params", "csv_root", "case_path", "global_processes",
@@ -282,7 +282,6 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
             sentinels["activation_pipe"],
             sentinels["weight_pipe"],
             sentinels["scheduler_list"],
-            sentinels["monitor_list"],
             sentinels["trace_path"],
             sentinels["sim_step"],
         )
@@ -355,12 +354,11 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
         sentinels["plot_params"],
         sentinels["path_ctx"],
         sentinels["scheduler_list"],
-        sentinels["monitor_list"],
         sentinels["message_dispatcher"],
         sentinels["activation_pipe"],
         sentinels["weight_pipe"],
     )
-    assert len(expected_args) == 21
+    assert len(expected_args) == 20
     assert calls["perform"] == expected_args
     assert result is sentinels["result"]
 
