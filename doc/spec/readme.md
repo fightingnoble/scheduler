@@ -1,6 +1,6 @@
 # doc/spec/ 规范文档索引
 
-> 本文档是 `CLAUDE.md` 的下一级索引，提供 `doc/spec/` 目录下所有规范文档的导航，以及跨文档的关键约定和澄清事项。
+> 本文档是 `CLAUDE.md` 的下一级索引，提供 `doc/spec/` 目录下所有规范文档的导航与跨文档约定。系统级模块划分与源码主链路见 [../ARCHITECTURE.md](../ARCHITECTURE.md)，重构复盘与待办见 [../dev/refactor_retrospective_2026.md](../dev/refactor_retrospective_2026.md)。
 
 ## 1. 核心文档层级
 
@@ -69,6 +69,7 @@ stat/runtime_overhead_spec.md      (Algorithm 2 运行时开销测量、审稿�
 |------|----------|
 | [sim/approach_sim_spec.md](./sim/approach_sim_spec.md) | Event-driven 仿真后端规范 |
 | [sim/simulation_numerical_design.md](./sim/simulation_numerical_design.md) | 仿真数值精度与公式分离设计 |
+| [sim/execution_backend_interface.md](./sim/execution_backend_interface.md) | 调度层与底层执行仿真层隔离接口规范 |
 
 ### 2.5 配置与模型
 
