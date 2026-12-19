@@ -227,24 +227,7 @@ def build_workload_and_criticality(args, fix_core_map: Dict[str, int] = None, sc
 
 
 def determine_resource_config(args, path_params, path_ctx, need_repack, bin_list):
-    """
-    决定如何获取 num_cores 和 bin_list 的配置
-
-    .. deprecated::
-        此函数已废弃（2026-02）。
-        资源配置逻辑已简化并移到 setup_benchmark 外层。
-        保留此函数仅为向后兼容，不应再调用。
-
-    Args:
-        args: 命令行参数
-        path_params: 路径参数元组
-        path_ctx: PathContext 实例
-        need_repack: 是否需要重新装箱
-        bin_list: Bin 列表
-
-    Returns:
-        tuple: (num_cores, bin_list) 或 None（如果配置失败）
-    """
+    """兼容旧调用，返回核心数和分箱列表。新调用请使用 setup_benchmark。"""
     import warnings
     warnings.warn(
         "determine_resource_config() is deprecated and will be removed in a future version. "
@@ -255,46 +238,6 @@ def determine_resource_config(args, path_params, path_ctx, need_repack, bin_list
     cfg_para_dict, para_scan_group1, para_scan_group2, path_para_dict, \
     bin_path_format, trace_path_para, plot_path_para, csv_xlxs_root, case_pth = path_params
     
-    # for repack: load packing relation ship from cache file
-    # for dynamic statge of two stage case: read both the num_cores and bin_list from the cache file
-    # for ablation study: force the num_cores, and change the size of bins in bin_list
-    # procedure: get_bin, force_bin, force core
-    # if args.test_case in two_stage_case_coll:
-    #     prepared = prepare_induced_env_if_needed(
-    #         path_para_dict, path_ctx,
-    #         trace_path_para, plot_path_para,
-    #     )
-    #     if prepared is None:
-    #         raise ValueError("Failed to load bin_list from cache file")
-    #     matched_num_cores, bin_list = prepared
-    #     if args.num_cores is not None:
-    #         num_cores = apply_forced_num_cores(bin_list, matched_num_cores, args.num_cores)
-    #     else:
-    #         num_cores = matched_num_cores
-    #     if args.e2e_var_sim_en:
-    #         # check max number of bins
-    #         num_bins = check_max_bin_num(args, args.num_bins, bin_path_format, path_ctx)
-    #         # suitable for the case with variable number of bins
-    #         bin_list = extend_dummy_bins(bin_list, num_bins)
-    # elif need_repack:
-    #     prepared = prepare_induced_env_if_needed(
-    #         path_para_dict, path_ctx,
-    #         trace_path_para, plot_path_para,
-    #     )
-    #     if prepared is None:
-    #         raise ValueError("Failed to load bin_list from cache file")
-    #     matched_num_cores, bin_list = prepared
-    #     num_cores = args.num_cores
-    # else:
-    #     num_cores = args.num_cores
-    #     bin_list = []
-
-    # procedure: get_bin, force core
-
-    # if specify the num_cores, use the forced num_cores
-    # for repack: load packing relation ship from cache file
-    # for dynamic stage of two stage case: read both the num_cores and bin_list from the cache file
-
     if args.test_case in two_stage_case_coll or need_repack:
         if args.num_cores is not None:
             num_cores = apply_forced_num_cores(bin_list, args.num_cores, args.num_cores)
@@ -634,11 +577,8 @@ def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, g
     trace_path = get_trace_path(args, trace_path_para, case_pth, path_ctx)
     scheduler_args.update({"trace_path": trace_path})
     task_spec = Spec(0.1, [1 for _ in glb_p_list]) 
-    # process_dict_list = [{pid:init_p_list[pid] for pid in _SchedTab.index_occupy_by_id()} for _SchedTab in bin_list]
     exec_para_dict = dict(exec_var_en=args.exec_var_en, exec_var_para=args.exec_var_para, seed=args.seed)
     rsc_list = [Resource_model_int(size=sched_tab.num_resources, **exec_para_dict) for sched_tab in bin_list]
-    # curr_cfg_list = [Resource_model_int(size=sched_tab.num_resources) for sched_tab in bin_list]
-    # msg_pipe = Message()
     msg_dispatcher = MsgDispatcher(len(bin_list))
     a_data_pipe = DataPipe("activation", len(bin_list), jitter_sim_para=args.jitter_sim_para, seed=args.seed)
     w_data_pipe = DataPipe("weight", len(bin_list), jitter_sim_para=args.jitter_sim_para, seed=args.seed)
@@ -659,5 +599,3 @@ def get_trace_path(args, trace_path_para, case_pth, path_ctx: PathContext):
     # 比较路径
     compare_paths(old_trace_path, new_trace_path, f"trace_path ({case_pth})")
     return new_trace_path
-
-

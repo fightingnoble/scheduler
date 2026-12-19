@@ -8,8 +8,6 @@ from approach.approach_setup import setup_benchmark
 from utils import input_parser
 
 def main():
-    # This is the main entry point for the refactored, policy-driven simulation flow.
-    # It uses the original argument parser from sim_main.py for full compatibility.
     args = input_parser()
     
     set_verbose_output(args.verbose)
@@ -21,13 +19,13 @@ def main():
     # Set time unit and normalization factor first, as it's needed for graph loading
     time_unit, time_norm_factor = set_time_unit(1e-6, False) 
 
-    # 2. Setup benchmark: generate/load scheduling solution (bin_list)
+    # Setup benchmark: generate/load scheduling solution (bin_list)
     args.test_case = case_name_bp
     n_p_bk, args.n_p = args.n_p, 3
     G, pid2name, bin_list, policy, path_ctx, T_hp = setup_benchmark(args, time_norm_factor)    
     args.n_p = n_p_bk
     
-    # 3. Create PartitionConfig from the results of the setup
+    # Create PartitionConfig from the results of the setup
     num_partitions, partition_size, flops_per_core, partition_task_map, TSMap_list = get_partition_info(bin_list, G, pid2name)
 
     swt_lat_list = []
@@ -46,24 +44,15 @@ def main():
         T_hp=T_hp,
     )
 
-    # 3. Initialize simulation events based on the policy
+    # Initialize simulation events based on the policy
     int_event_t = initialize_events(policy, G, TSMap_list)
 
-    # 4. Instantiate processors and run simulation
+    # Instantiate processors and run simulation
     processors, event_t_rt, stats_collector = instantiate_processors(
         partition_cfg, list(int_event_t), policy=policy, stat_param=args.stat_param
     )
-    # 使用n_p参数而不是硬编码的100
     num_hp = args.n_p
     run_simulation(processors, event_t_rt, G, num_hp=num_hp, T_hp=T_hp, verbose=args.verbose, var_en=True)     
-
-    # # 仿真结束后保存collector对象
-    # if not getattr(args, 'dry_run', False):
-    #     collector_path = path_ctx.get_collector_path()
-    #     check_parents_path(collector_path)
-    #     print(f"INFO: Saving collector object to {collector_path}")
-    #     with open(collector_path, 'wb') as f:
-    #         pickle.dump(stats_collector, f)
 
     return stats_collector
 

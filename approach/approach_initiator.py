@@ -41,15 +41,13 @@ def get_partition_info(bin_list, graph:MyGraph, pid2name=None):
         else:
             assert False, "sink node should be assigned to a partition"
 
-
-    bin_name_list = [bin.name for bin in bin_list]
     # 2. 分区的大小
     partition_size = [_bin.num_resources for _bin in bin_list]
 
     # 3. cyclic方法下的静态调度表
     TSMap_list = []
     for _bin in bin_list:
-        # record the first event of each each task in the bin
+        # Record the first event of each task in the bin.
         occ_ = _bin.index_occupy_by_id()
         occ_1st = {}
         for task_id, (s, size, l) in occ_.items():
@@ -82,24 +80,14 @@ def get_partition_info(bin_list, graph:MyGraph, pid2name=None):
         
         TSMap_list.append(TSmap)
 
-
-    # 打印结果
-    # print("Partition-Task Mapping:", partition_task_map)
-    # print("Partition Size:", partition_size)
-    # print("Cyclic Static Schedule:", cyclic_static_schedule)    
-
     return len(bin_list), partition_size, [FLOPS_PER_CORE]*len(bin_list), partition_task_map, TSMap_list 
 
 
-# seting_size, time_unit, base_pwr
-# if int_slot is True, the time_unit is 1, and all exe_comp_t should divide by timestep;
-# otherwise, the time_unit is timestep
 def load_graph_from_json(json_path, time_norm_factor):
 
     from task.task_cfg import load_json_graph_utils
     G = load_json_graph_utils(json_path)
     nodes = G.nodes
-    edges = G.edges
 
     # get the pid2name map
     pid2name = {n_att['node_id']: n for n, n_att in G.nodes(data=True)}
@@ -131,7 +119,6 @@ def load_graph_from_json(json_path, time_norm_factor):
                 'base_size': base_size,
                 'freq': node['freq'],
                 'var_dist': node['var_dist'],
-                # 'tgt_device': n.get('tgt_device', 'sen_p0')
             }
         # 汇节点
         elif node_id in sink_nodes:
@@ -141,7 +128,6 @@ def load_graph_from_json(json_path, time_norm_factor):
                 'base_size': base_size,
                 'offset': offset,
                 'ddl': node['ddl'] + offset,
-                # 'tgt_device': n.get('tgt_device', 'sink')
             }
         # 中间节点
         else:
@@ -151,7 +137,6 @@ def load_graph_from_json(json_path, time_norm_factor):
                 'exp_comp_t': exp_comp_t,
                 'exp_io_t': node['exp_io_t'],
                 'base_size': base_size,
-                # 'tgt_device': n.get('tgt_device', 'acc_p0'),
                 'var_factor': node['var_factor'],
                 'ert': node['ert'] + offset,
                 'ddl': node['ddl'] + offset,
@@ -159,9 +144,7 @@ def load_graph_from_json(json_path, time_norm_factor):
             }
 
     return srcs, ops, sinks, task_attr, src_attr, sink_attr, pid2name
-    # TODO: duplicate nodes in the graph, add noise to their exp_comp_t as the simulation time expands
 
-# 实例化MyGraph
 def instantiate_mygraph_from_json(json_path, time_norm_factor):
     srcs, ops, sinks, task_attr, src_attr, sink_attr, pid2name = load_graph_from_json(json_path, time_norm_factor)
     G = MyGraph(srcs, ops, sinks, task_attr, src_attr, sink_attr)

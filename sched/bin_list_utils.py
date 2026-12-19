@@ -9,8 +9,6 @@ from global_var import *
 
 import matplotlib.colors as mcolors
 from matplotlib import pyplot as plt
-# import networkx as nx
-# import matplotlib as mpl
 
 def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int, str], time_step:float = 1e-6,
                     show=False, save=False, save_path="task_layout_compact.pdf", 
@@ -25,8 +23,6 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
     if not os.path.exists(dir_path):
         os.makedirs(dir_path)
 
-    event_range = hyper_p * (n_p+warmup)
-    sim_range = hyper_p * (n_p+warmup+drain)
     if plot_start is None:
         plot_start = hyper_p * (warmup)
     if plot_end is None:
@@ -51,16 +47,11 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
     bin_vertical_offset = base_vertical_offset
 
     for bin_idx, _SchedTab in enumerate(bin_list): 
-        # bin_temp_size = len(_SchedTab.scheduling_table)
-        # bin_spatial_size = _SchedTab.scheduling_table[0].size
         bin_spatial_size = _SchedTab.num_resources
         bin_temp_size = _SchedTab.temp_size
 
         ax = axes[len(bin_list)-bin_idx-1] if len(bin_list) > 1 else axes                     
 
-        empty_boader_s = []
-        empty_boader_e = []
-        title_line = False
         pre_rsc = _SchedTab.scheduling_table[0].rsc_map
         # build a position dict
         position_dict = {}
@@ -72,9 +63,6 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
         pre_idx = 0
         empty_flag = len(pre_rsc) == 0
 
-        if empty_flag:
-            empty_boader_s.append(0)
-        
         for rsc_map_idx in range(bin_temp_size):
             rsc_map = _SchedTab.scheduling_table[rsc_map_idx].rsc_map
 
@@ -88,9 +76,7 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
             if rsc_map == pre_rsc:
                 continue
             else:
-                if empty_flag:
-                    empty_boader_e.append(rsc_map_idx)
-                else:
+                if not empty_flag:
                     # plot the task layout
                     for pid, size in pre_rsc.items():
                         _p_name = pid2name[pid]
@@ -153,9 +139,7 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
                         aval_pos.sort()
                         # get the start position of the old task
                         cum_pos = position_dict[pid][0][0]
-                        # divide the available position into two parts
                         left_pos = aval_pos[:aval_pos.index(cum_pos)]
-                        right_pos = aval_pos[aval_pos.index(cum_pos):]
                         # select the leftmost position from cum_pos
                         interval_picked = aval_pos[aval_pos.index(cum_pos):aval_pos.index(cum_pos)+new_size]
                         if len(interval_picked) < new_size:
@@ -217,9 +201,6 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
                 pre_idx = rsc_map_idx
                 pre_rsc = rsc_map
                 empty_flag = len(pre_rsc) == 0
-                if empty_flag:
-                    empty_boader_s.append(rsc_map_idx)
-
 
         # set start and end time for each task: 
         #   if part of the task is in the warmup cycle or drain cycle, 
@@ -231,9 +212,7 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
             if e > plot_end:
                 e = plot_end
 
-            if empty_flag:
-                empty_boader_e.append(bin_temp_size)
-            else:
+            if not empty_flag:
                 # plot the task layout
                 for pid, size in pre_rsc.items():
                     _p_name = pid2name[pid]
@@ -263,9 +242,6 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
         ax.set_yticks(ticks)
         ax.set_yticklabels(ticks, fontsize=txt_size, rotation=45)
 
-        # set yticks
-        # add bin name
-        # ax.set_title(f"bin: {_SchedTab.name}({_SchedTab.id})", fontsize=txt_size)
         bin_vertical_offset += bin_spatial_size* vertical_grid_size 
         ax.text(plot_start, bin_vertical_offset, f"bin: {_SchedTab.name}({_SchedTab.id})", ha='left', va='top', fontsize=txt_size)
 
@@ -283,7 +259,6 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
         ax = axes[0] if len(bin_list) > 1 else axes
         from matplotlib.lines import Line2D
         legend_elements = []
-        # for i in range(len(init_p_list)): 
         for i, pid in enumerate(pid2name.keys()):
             legend_elements.append(Line2D([0], [0], color=mcolors.XKCD_COLORS[colors[i]], lw=4, label=pid2name[pid]))
         ax.legend(handles=legend_elements, loc='lower center', bbox_to_anchor=(0.5, 1.2),
@@ -329,8 +304,6 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
     if not os.path.exists(dir_path):
         os.makedirs(dir_path)
 
-    event_range = hyper_p * (n_p+warmup)
-    sim_range = hyper_p * (n_p+warmup+drain)
     if plot_start is None:
         plot_start = hyper_p * (warmup)
     if plot_end is None:
@@ -358,15 +331,10 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
 
     ax = axes           
     for bin_idx, _SchedTab in enumerate(bin_list): 
-        # bin_temp_size = len(_SchedTab.scheduling_table)
-        # bin_spatial_size = _SchedTab.scheduling_table[0].size
         bin_spatial_size = _SchedTab.num_resources
         bin_temp_size = _SchedTab.temp_size
 
 
-        empty_boader_s = []
-        empty_boader_e = []
-        title_line = False
         pre_rsc = _SchedTab.scheduling_table[0].rsc_map
         # build a position dict
         position_dict = {}
@@ -378,9 +346,6 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
         pre_idx = 0
         empty_flag = len(pre_rsc) == 0
 
-        if empty_flag:
-            empty_boader_s.append(0)
-        
         for rsc_map_idx in range(bin_temp_size):
             rsc_map = _SchedTab.scheduling_table[rsc_map_idx].rsc_map
 
@@ -394,9 +359,7 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
             if rsc_map == pre_rsc:
                 continue
             else:
-                if empty_flag:
-                    empty_boader_e.append(rsc_map_idx)
-                else:
+                if not empty_flag:
                     # plot the task layout
                     for pid, size in pre_rsc.items():
                         _p_name = pid2name[pid]
@@ -459,9 +422,7 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
                         aval_pos.sort()
                         # get the start position of the old task
                         cum_pos = position_dict[pid][0][0]
-                        # divide the available position into two parts
                         left_pos = aval_pos[:aval_pos.index(cum_pos)]
-                        right_pos = aval_pos[aval_pos.index(cum_pos):]
                         # select the leftmost position from cum_pos
                         interval_picked = aval_pos[aval_pos.index(cum_pos):aval_pos.index(cum_pos)+new_size]
                         if len(interval_picked) < new_size:
@@ -523,9 +484,6 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
                 pre_idx = rsc_map_idx
                 pre_rsc = rsc_map
                 empty_flag = len(pre_rsc) == 0
-                if empty_flag:
-                    empty_boader_s.append(rsc_map_idx)
-
 
         # set start and end time for each task: 
         #   if part of the task is in the warmup cycle or drain cycle, 
@@ -537,9 +495,7 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
             if e > plot_end:
                 e = plot_end
 
-            if empty_flag:
-                empty_boader_e.append(bin_temp_size)
-            else:
+            if not empty_flag:
                 # plot the task layout
                 for pid, size in pre_rsc.items():
                     _p_name = pid2name[pid]
@@ -564,9 +520,6 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
 
         # add a horizontal line to seperate bins
         ax.axhline(bin_vertical_offset, color='black', linestyle='-', linewidth=0.5)
-        # set yticks
-        # add bin name
-        # ax.set_title(f"bin: {_SchedTab.name}({_SchedTab.id})", fontsize=txt_size)
         bin_vertical_offset += bin_spatial_size* vertical_grid_size 
         ax.text(plot_start, bin_vertical_offset, f"bin: {_SchedTab.name}({_SchedTab.id})", ha='left', va='top', fontsize=txt_size)
 
@@ -589,7 +542,6 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
         # add legend to the top plot
         from matplotlib.lines import Line2D
         legend_elements = []
-        # for i in range(len(init_p_list)): 
         for i, pid in enumerate(pid2name.keys()):
             legend_elements.append(Line2D([0], [0], color=mcolors.XKCD_COLORS[colors[i]], lw=4, label=pid2name[pid]))
         ax.legend(handles=legend_elements, loc='lower center', bbox_to_anchor=(0.5, 1.2),
@@ -644,40 +596,3 @@ def Bin_list_print(bin_list, glb_p_list, timestep):
     layout = {_bin.name:_bin.num_resources for _bin in bin_list}
     print("max_core_num:", sum(layout.values()))
     print(f"max_core_layout: {layout}")
-
-# def generate_dependency_table(bin_list, job_graph_nx:nx.DiGraph, pname2pid, pid2pname): 
-#     num_processors = len(bin_list)
-#     num_timesteps = len(bin_list[0])
-#     dependency_table = np.empty_like(bin_list, dtype=object)
-#     dependency_table.fill([])  # Initialize all items with an empty list
-    
-#     num_processors = bin_list.shape[1]
-
-#     for _Sched_tab in bin_list:
-#         for cfg_slot_s, next_cfg, cfg_slot_num in _Sched_tab.sparse_list: 
-#             next_cfg:RscMapInt
-#             for pid in next_cfg.keys():
-#                 job_n = pid2pname[pid]
-#                 for succ_n, datadict in job_graph_nx.succ[job_n].items(): 
-#                     succ_pid = pname2pid[succ_n]
-    
-#     # Iterate over each timestep and processor in the scheduling table
-#     for timestep, processor in np.ndindex(bin_list.shape):
-#         jobs_executed = bin_list[timestep, processor]
-        
-#         # Iterate over each job executed by the current processor
-#         for job_id in jobs_executed:
-#             dependencies = job_graph.get_dependencies(job_id)  # Get the dependencies of the current job
-            
-#             # Iterate over each dependency of the current job
-#             for dependency in dependencies:
-#                 # Find the processors that executed the predecessor jobs
-#                 predecessor_processors = np.where(bin_list[:, :] == dependency)[1]
-                
-#                 # Append the predecessor processors to the dependency table
-#                 dependency_table[timestep, processor].extend(predecessor_processors)
-    
-#     return dependency_table
-
-
-

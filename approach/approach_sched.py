@@ -3,7 +3,6 @@ import typing
 if typing.TYPE_CHECKING:
     from .approach_collector import StatisticsCollector
 
-# from example.bm4 import swt_lat
 from collections import OrderedDict
 from utils import core_distr, elim_nume_error
 import functools
@@ -26,36 +25,7 @@ from .exec_backend import IdealExecutionBackend, ReallocContext
 
 
 def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
-    """_summary_
-    The reallocation is triggered if and only if some tasks need more resources, and we can also find free tiles.
-    Need more:
-        - A. new ready tasks arrives
-        - B. not allocated tasks, allocated by starving tasks
-    Free tiles:
-        - 1. running tasks are preempted
-        - 2. finished tasks at the beginning of this round
-        - 3. free tiles in the last round
-            |   | 1 | 2 | 3 | 
-            | A | o | √ | √ |
-            | B | x | √ | - |
-            x: must not trigger, √: must trigger, -: impossible case, o: on condition
-    
-    System state should not affect the judgement of reallocation. 
-    Main logic: 
-        - 1&A: Under the assumption that all tiles are busy, reallocation is involed if and only if preemption is triggered: 
-            if the priority of the new ready tasks is smaller than the running tasks, trigger is need. 
-        - 2+3) there are idle tiles, A) new ready tasks B) not allocated or starving tasks. 
-        As 3B is impossible we can treat it as true, we have (2 or 3) & (A or B).
-    Method: 
-        we use running as a mask to detect the reallcation progress, and res_map to detect the free tiles.
-    """
-    # cond1 = new_comp
-    # cond2 = len(self.running) == 0 and len(new_ready_list) > 0
-    # cond3 = len(self.running) > 0 and len(new_ready_list) > 0 \
-    #     and min(new_ready_list, key=lambda x:self.G_ptr.nodes[x]['ddl']) < \
-    #         max(self.running, key=lambda x:self.G_ptr.nodes[x]['ddl'])
-    # cond = cond1 or cond2 or cond3
-
+    """根据可用资源和就绪任务判断是否触发重分配。"""
     # filter the new ready tasks by the filter_cond
     new_ready_list = list(acc_p.task_filter(curr_t, new_ready_list))
     # get free tiles
@@ -90,7 +60,6 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
         acc_p.running["R"] = cal_load(swt_lat, 1)
     else:
         realloc = False
-        # self.sys_state = "S"
         # the system exits reallocation progress until the "R" is finished
     return realloc
 
@@ -134,8 +103,6 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     for node in sorted(score, key=score.get):
         slack = score[node]
         if slack <= 0:
-            # if node != "R":
-            #     print(f"\t[{acc_p.id}] {node} is timeout at {curr_t}")
             req_rsc_size = curr_aval_rsc
         else:
             assert not (node in acc_p.ready and node in acc_p.running) 
@@ -205,7 +172,6 @@ def alloc_fn_cyclic(acc_p:Acc_p, curr_t:float, realloc:bool=True, T_hp:float=Non
     # Special case: the length of static_schedule_map is 1, 
     # where the next slot is always the same as the current slot.
     if len(acc_p.static_schedule_map) == 1:
-        # t = (curr_t > t)? t+T_hp: t
         t, cfg = acc_p.static_schedule_map[0]
         if curr_t >= elim_nume_error(t + T_hp):
             acc_p.update_prev_slot_schedule(0, T_hp)
@@ -340,27 +306,8 @@ def acc_p_factory(
         else:
             raise ValueError(f"Unknown strategy: {policy}")
         acc_p.policy = policy
-        # 使用分区配置中的swt_lat，如果没有提供则使用默认计算
         assert cfg.swt_lat_list[i] is not None, f"swt_lat is not None for partition {i}"
         acc_p.swt_lat = cfg.swt_lat_list[i]
         acc_p_list.append(acc_p)
     
-    # 返回处理器列表和统计收集器
     return acc_p_list
-
-
-
-# latency model: 
-# 总执行时间分解为三个关键组成部分来建模延迟（执行时间）：计算、访存/传输和调度。
-
-# 首先，资源分配过程是不aware 访存延迟和调度开销这些运行时数据的。调度器能看到的只有分区内带宽和tile两种资源。
-# 任务的计算延迟：
-# （NN 任务）等价算数操作数量*非阻塞执行时间占比/设备算力FLOPS 
-# （其他程序）指令数量*CPI/CPU频率
-# 为了同一抽象，这里统一为，
-# 计算延迟=架构无关的操作数量/使用算力/(1-通信时间占比)
-
-# 任务初始定义：基准指令数
-# 设备定义：单位计算单元算力，计算单元容量
-# 运行时参数：通信延迟占比
-

@@ -50,9 +50,6 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
     comm_queue = next((p.comm_queue for p in processors if getattr(p, "comm_queue", None) is not None), None)
 
     while G.nodes() or curr_hp < num_hp or time_eq(curr_t, 0) or comm_queue:
-        # if curr_t != 0:
-        #     print(f"\nmove from {pred_t} to {curr_t}\n") 
-
         next_hp_boundary = elim_nume_error((curr_hp+1) * T_hp)
         # next_hp_boundary: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
         # curr_t: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
@@ -82,35 +79,8 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
 
         print_if_verbose(f"===At the beginning of {curr_t}===")
         
-        # Two types of divice is considered: sen_p0 and acc_p0
-        # sen_p0: sensor processor
-        # acc_p0: accelerator     
-        # Each processor folows update -> schedule -> execute -> update cycle. 
-        
-        # During the update phase, the runtime will 
-        # 1. calculate remaining workloads and check finishing events. 
-        # process the event (1. external, 2. finish and reallocate)
-        
-        # The most important difference of the accelerator processor, compared to the sensor processor, is that 
-        # it has to go through a extra step of reallocation, before launching the different allocation map. 
-        # The reallocation is a special case of execution, which can be seen as a "system task" that reallocate the resources, 
-        # and will preempt other computational tasks until it finishes. 
-        # However, I don't know how to unify two types of tasks. 
-        
-        # A minor difference is the scheduling policy: Sensor processor follows the first-come-first-served policy (FCFS), 
-        # while accelerator follows a priority-based policy with parameterized priority defination. 
-
-        # Task dispatching: 
-        # As for our ADS scenario, we mark the periodic timer event as "external", 
-        # which informs the sensor processor to access and pre-process sensor data. 
-        # While the accelerator processor is responsible for the remaining DNN tasks, 
-        # which are triggered to schedule incomming tasks, when "finish" events occur. 
-        # Specially, "reallocate" means the completion of system reallocation, 
-        # which is also need to be unified with the the concept of "finish" event. 
-        
-        # update the running queue, calculate remaining workloads and check finishing events
-        # sen_p0.update_run(pred_t, curr_t)
-        # new_comp = acc_p0.update_run(pred_t, curr_t)
+        # 加速器重分配作为系统任务执行，完成前抢占计算任务。
+        # 先更新所有处理器的运行状态，再处理到达的传输，最后判断任务是否就绪。
         new_comp_dict = {}
         for proc in processors:
             new_comp = proc.update_run(pred_t, curr_t)
@@ -120,21 +90,11 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
             for tr in comm_queue.pop_due(curr_t):
                 G.mark_edge_arrived(tr.src_task, tr.dst_task)
 
-        # process the event, update the ready queue
-        # sen_p0.update_ready(curr_t)
-        # new_ready_list = acc_p0.update_ready(curr_t)
         new_ready_dict = {}
         for proc in processors:
             new_ready = proc.update_ready(curr_t)
             new_ready_dict[proc] = new_ready
 
-        # TODO: collective update ready flag accross all processors
-
-        # allocation progress
-        # duation_sen_p = sen_p0.sched(curr_t) 
-        # duation_acc_p= acc_p0.sched(curr_t, new_comp, new_ready_list)
-
-        # 统一 sched
         duation_dict = {}
         for proc in processors:
             # 兼容不同类型的参数
@@ -148,8 +108,6 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
 
         print_progress(curr_t, pred_t, processors)
 
-        # calculate the next 
-        # duation = min(duation_acc_p, duation_sen_p)
         # 统一事件推进
         duation = min(duation_dict.values())
 
@@ -205,7 +163,6 @@ if __name__ == "__main__":
         )
         from .approach_def import set_drop_disabled
         set_drop_disabled(True)
-        # # Suppose there is only one partition
         sink_and_op_nodes = [n for n, x in G.logical_graph.in_degree() if x > 0]
         partition_cfg = PartitionConfig(
             num_partitions=1,
@@ -231,7 +188,6 @@ if __name__ == "__main__":
             time_norm_factor=time_norm_factor
             )
 
-        # # Suppose there is only one partition
         swt_lat = trasfer_realloc_as_task(BW_DRAM, 500, GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
         sink_and_op_nodes = [n for n, x in G.logical_graph.in_degree() if x > 0]
         partition_cfg = PartitionConfig(
@@ -245,9 +201,7 @@ if __name__ == "__main__":
             T_hp=T_hp,
         )
 
-        # collect the event_t from:
         event_t = set()
-        # 2. the offset of the sensor and the length to be simulated 
         # 只初始化第一个超周期的事件，后续事件将动态添加
         for node in [n_ for n_ in G.logical_graph.nodes if G.logical_graph.nodes[n_]['type'] == "src"]:
             t = elim_nume_error(G.logical_graph.nodes[node]['offset'])
@@ -283,9 +237,7 @@ if __name__ == "__main__":
             G=G,
             T_hp=T_hp,
         )
-        # collect the event_t from:
         event_t = set()
-        # 2. the offset of the sensor and the length to be simulated 
         # 只初始化第一个超周期的事件，后续事件将动态添加
         for node in [n_ for n_ in G.logical_graph.nodes if G.logical_graph.nodes[n_]['type'] == "src"]:
             t = elim_nume_error(G.logical_graph.nodes[node]['offset'])
@@ -323,13 +275,11 @@ if __name__ == "__main__":
             G=G,
             T_hp=T_hp,
         )
-        # collect the event_t from:
         event_t = set()
         # 1. bin_list (from the sparse_list of each bin)
         for TSmap in TSMap_list:
             for t, cfg in TSmap:
                 event_t.add((t, "table"))
-        # 2. the offset of the sensor and the length to be simulated 
         # 只初始化第一个超周期的事件，后续事件将动态添加
         for node in [n_ for n_ in G.logical_graph.nodes if G.logical_graph.nodes[n_]['type'] == "src"]:
             t = elim_nume_error(G.logical_graph.nodes[node]['offset'])
@@ -369,9 +319,7 @@ if __name__ == "__main__":
             G=G,
             T_hp=T_hp,
         )
-        # collect the event_t from:
         event_t = set()
-        # 2. the offset of the sensor and the length to be simulated 
         # 只初始化第一个超周期的事件，后续事件将动态添加
         for node in [n_ for n_ in G.logical_graph.nodes if G.logical_graph.nodes[n_]['type'] == "src"]:
             t = elim_nume_error(G.logical_graph.nodes[node]['offset'])

@@ -1,10 +1,4 @@
-"""global_sched_alloc.py — Step 2 预分配 (Task-to-Bin Clustering).
-
-Moved from global_sched.py (B6-SPLIT-001, 2026-06-29). Byte-identical relocation.
-Functions: coleasing_alloc_cluster, coleasing_alloc_1bin, gurobi_split_solver,
-update_bp_result2_schedtab, rename_bins_and_relable_assignments, build_greedy_obj, build_search_obj.
-Recovery: git checkout archive/test_pipeline-20260612 -- sched/global_sched.py
-"""
+"""将任务预分配到各个分区，并将装箱结果写入调度表。"""
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
@@ -23,7 +17,6 @@ from sched.bin_ops import bin_iter_list
 from networkx import DiGraph
 from functools import reduce
 from sched.slack_estim import get_chains
-# (init_event import was dead — discarded on split)
 from sched.binpack_config import BinPackConfig
 
 # 默认配置实例（函数签名 fallback；实际运行时由 input_parser 从 JSON 加载）
@@ -46,7 +39,6 @@ def coleasing_alloc_1bin(
     event_range = hyper_p * (n_p+warmup)
     sim_range = hyper_p * (n_p+warmup+drain)
     sim_slot_num = int(sim_range/timestep)
-    # glb_name_p_dict = {p.task.name:p for p in glb_p_list}
 
     def _new_bin(id, size, name=None): 
         if name is None:
@@ -95,7 +87,6 @@ def coleasing_alloc_1bin(
     # scan the event list, place, and pop the task into the bin, 
     # expanding the bin size if necessary
     for curr_t in list(event_set):
-        # curr_t = n_slot * timestep
         n_slot = int(curr_t/timestep)
         curr_n_period = int(curr_t/hyper_p)
         prev_n_period = int(prev_t/hyper_p)
@@ -112,19 +103,13 @@ def coleasing_alloc_1bin(
             flops_dict = {}
             cores_dict = {}
             for item in curr_items:
-                # task_name, pid, req_size, stimu_t, start_t, ddl_t, exp_comp_t = item
-                req_size = item[2]
                 pid = item[1]
                 start_t, ddl_t = item[4], item[5]
-                # size_del_rda = process_dict[pid].task.flops/FLOPS_PER_CORE/(ddl_t-start_t)
-                # cores_dict[pid] = int(math.ceil(size_del_rda/(1-exec_t_comp_ratioB)))
-                # ================= Calculate the fueling rate =================
                 # ratioB is used for adjusting the rate for fueling the budget, 
                 # rather than the bw of the core
                 # such rate should be less than bw * flops_per_core, but > truely allocated number of ops
                 slack = slack_comp((ddl_t-start_t), 0, old_flops_relase_rate)
                 size_del_rda = process_dict[pid].task.flops/FLOPS_PER_CORE/slack
-                # size_del_rda = item[2] 
                 cores_dict[pid] = int(math.ceil(item[2]))
                 if cum_flops[pid] > 0:
                     flops = flops_per_core*math.ceil(size_del_rda)
@@ -285,8 +270,6 @@ def update_bp_result2_schedtab(bin_list, _bin_tb_split, _new_bin, bin_name_list,
         for pid, size in cached_cfg.items():
             _bin:SchedulingTableInt = planed_bin_list[sel[pid]]
             _bin.allocate(pid, [cfg_slot_s,], [size,], [cfg_slot_num,], False)
-    # for _bin in planed_bin_list:
-    #     _bin: SchedulingTableInt
     
     # rebuild the sparse_cores and sparse_flops
     for cores, flops, cfgs in zip(_bin_tb_split.sparse_cores, _bin_tb_split.sparse_flops, _bin_tb_split.sparse_list):
@@ -320,12 +303,6 @@ def update_bp_result2_schedtab(bin_list, _bin_tb_split, _new_bin, bin_name_list,
         for cfg_slot_s, next_cfg, cfg_slot_num in bin.sparse_list:
             new_sparse_cores = []
             new_sparse_flops = []
-            # for cores_slot_s, cores_dict in bin.sparse_cores:
-            #     if cores_slot_s >= cfg_slot_s and cores_slot_s < cfg_slot_s + cfg_slot_num:
-            #         new_sparse_cores.append([cores_slot_s, cores_dict])
-            # for flops_slot_s, flops_dict in bin.sparse_flops:
-            #     if flops_slot_s >= cfg_slot_s and flops_slot_s < cfg_slot_s + cfg_slot_num:
-            #         new_sparse_flops.append([flops_slot_s, flops_dict])
             while core_idx < oringinal_sparse_size: 
                 cores_slot_s, cores_dict = bin.sparse_cores[0]
                 if cores_slot_s >= cfg_slot_s and cores_slot_s < cfg_slot_s + cfg_slot_num:
@@ -364,7 +341,6 @@ def update_bp_result2_schedtab(bin_list, _bin_tb_split, _new_bin, bin_name_list,
         # set {} for sparse_event
         for slot_s, cfg, slot_num in bin.sparse_list:
             bin.sparse_event.append([slot_s, {}])
-        # set the alloc_mod
         # set the alloc_mod
         bin.alloc_mod = "compress"
     
@@ -407,7 +383,6 @@ def gurobi_split_solver(glb_p_list, n_partition, _bin_tb_split, job_graph, sorte
         for pid, (size, bin_id) in placed_p.items():
             assert pid not in sel
             sel.update({pid:bin_id})
-    # print(sol)
     return placed_p,bin_name_list,sel,bin_size
 
 def rename_bins_and_relable_assignments(glb_p_list, placed_p, tbd_p, M, sel, bin_size):
@@ -416,7 +391,6 @@ def rename_bins_and_relable_assignments(glb_p_list, placed_p, tbd_p, M, sel, bin
         if bin_id not in binid2pidgroups:
             binid2pidgroups[bin_id] = []
         binid2pidgroups[bin_id].append(pid)
-    # remane
     # for each bin, find the max item, and set the bin name as the name of the max item
     name2pid = {p.task.name:p.pid for p in glb_p_list}
     pid2_name = {v:k for k,v in name2pid.items()}
@@ -435,7 +409,6 @@ def rename_bins_and_relable_assignments(glb_p_list, placed_p, tbd_p, M, sel, bin
         assert bin_id in range(M)
         pid2_bin_name[pid] = bin_dict[bin_id][0]
         # sort the name,size tuple by the pid
-        # zip(sorted(bin_dict.values(), key=lambda x: name2pid[x[0]]))
     bin_name_list, bin_size = zip(*sorted(bin_dict.values(), key=lambda x: name2pid[x[0]]))
     sel = {pid:bin_name_list.index(pid2_bin_name[pid]) for pid in sel}
     return sel,bin_size,bin_name_list
@@ -522,7 +495,6 @@ def build_search_obj(
         if free_nodes:
             bgest = max(free_nodes, key=lambda x: size_dict[x])
             used.append(bgest)
-            # affinity_dict1.update({name2pid[bgest]:len(bin_name_list)})
             bin_name_list.append(bgest)
             
         
@@ -542,12 +514,6 @@ def build_search_obj(
                 tgt_pid = name2pid[successor]
                 if node not in bin_name_list and successor not in bin_name_list:
                     affinity_dict2[(pid, tgt_pid)] = 1
-                # elif node in bin_name_list and successor not in bin_name_list:
-                #     bin_id = bin_name_list.index(node)
-                #     affinity_dict1[(tgt_pid, bin_id)] = 1 
-                # elif node not in bin_name_list and successor in bin_name_list:
-                #     bin_id = bin_name_list.index(successor)
-                #     affinity_dict1[(pid, bin_id)] = 1 
             if successor not in visited:
                 q.append(successor)
     # mark others as tbd

@@ -6,7 +6,6 @@ if typing.TYPE_CHECKING:
 import networkx as nx
 from itertools import chain
 from queue import Queue
-# from example.bm4 import swt_lat
 from collections import OrderedDict
 from typing import Callable, Set, List, Optional
 from utils import elim_nume_error
@@ -20,7 +19,6 @@ from .approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq,
 import re
 
 
-# 在文件顶部添加全局控制
 VERBOSE_OUTPUT = False
 REALLOC_DISABLED = False  # 禁止切换开销
 MISS_DISABLED = False     # 禁止miss检测
@@ -279,11 +277,6 @@ class GlobalEvent_t:
         assert event_type in ["external"]
         We enforce an event at inf is inserted 
         """
-        # self.event_t = []
-        # self.event_t.extend(event_t)
-        # self.event_t.append((float("inf"), "external"))
-        # self.event_t = list(set(self.event_t))
-        # self.event_t.sort()
         self.event_t = [(float("inf"), "external")]
 
         # 存储原始事件模式，用于动态更新
@@ -316,19 +309,9 @@ class GlobalEvent_t:
         self.remove_ood_events(curr_t)
 
     def get_next_event_time(self, curr_t):
-        """返回下一个事件时间和类型"""
-        # if not self.event_t:
-        #     return float('inf'), 'finish'
-        # 只返回大于当前时刻的事件
-        # A good math format:
-        # future_events = [e for e in self.event_t if e[0] > curr_t]
-        # A high efficiency format:
+        """返回严格晚于当前时刻的队首时间，队尾保留正无穷哨兵。"""
         while self.event_t[0][0] <= curr_t:
             assert False, f"out of date event {self.event_t[0]} is detected"
-        # We assume an event at inf is all ready inserted to the event_t
-        # if not self.event_t:
-        #     return float('inf'), 'finish'
-        # next_timer_event = min(self.event_t, key=lambda x:x[0])
         return self.event_t[0][0]
     
     def confirm_next_event(self, curr_t):
@@ -525,7 +508,6 @@ class Sen_p(BaseProcessor):
 
     def update_run(self, pred_t, curr_t) -> bool:
         for node in list(self.running.keys()):
-            # rem_t  = self.running[node] - (curr_t - pred_t) * self.base_pwr
             rem_load, delta_load = update_task_progress(self.running[node], curr_t - pred_t, 1, self.base_pwr)
             if rem_load <= 0:
                 self.G_ptr.mark_finish(node)
@@ -541,7 +523,6 @@ class Sen_p(BaseProcessor):
         remove the node from the scan list -> 
         process the ready node depending their type and loads
         """
-        # for node in list(self.G_ptr.srcs):
         for node in list(self.mapped_node):
             if time_eq(curr_t, self.G_ptr.nodes[node]["offset"]):
                 load = cal_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
@@ -551,7 +532,6 @@ class Sen_p(BaseProcessor):
                 else:
                     self.G_ptr.mark_finish(node)
                     print_if_verbose(f"\t[{self.id}] src {node} arrives at {curr_t}")
-                # self.G_ptr.srcs.remove(node)
                 self.mapped_node.remove(node)
         return [] # No new ready tasks in Sen_p
 
@@ -624,7 +604,6 @@ class Acc_p(BaseProcessor):
                 if MISS_DISABLED:
                     import sys; sys.exit(1)
 
-                # if not get_drop_disabled():
                 if self.drop:
                     self.clear_timeout(node)
                     print_if_verbose(f"\t[{self.id}] Task {node} is dropped at {curr_t}")
@@ -733,7 +712,6 @@ class Acc_p(BaseProcessor):
         process the ready node depending their type and loads
         """
         new_ready_list = []
-        # for node, n_pred in list(self.G_ptr.n_pred_map.items()):
         for node in list(self.mapped_node):
             if not node in self.G_ptr.n_pred_map:
                 continue
@@ -795,28 +773,7 @@ class Acc_p(BaseProcessor):
         else:
             realloc = self.trigger_cond(new_comp, new_ready_list, curr_t)
 
-        # The elegent way to handle the reallocation progress,
-        # but will not display which task are going to be allocated in the allocation function.
-        # TODO: Not examined yet.
-        # if realloc: 
-        #     for node in list(self.running.keys()):
-        #         if node != "R":
-        #             self.ready[node] = self.running.pop(node)
-        #             print(f"\t[{self.id}] Task {node} preempted and moved to ready queue.")
-        #     self.running["R"] = self.swt_lat
-        #     self.res_map.clear()
-        #     self.res_map["R"] = 1
-        # elif "R" in self.running:
-        #     pass
-        # else:
-        #     alloc_map_curr = self.alloc_fn(curr_t, False)
-        #     self.update_queue(alloc_map_curr)
-        #     self.res_map.update(alloc_map_curr) 
-        
-        # These lines belong to allocation progress. 
-        # However, in order to maintain the running/ready queues, 
-        # these two lines of logic are deliberately placed outside the conditional statement, which is not elegant.
-        # TODO: double check
+        # 复用触发阶段计算的分配方案，确保切换开销与实际分配一致。
         if realloc and self._realloc_plan is not None:
             alloc_map_curr, _elapsed, swt_lat = self._realloc_plan
             self._realloc_plan = None
@@ -837,21 +794,10 @@ class Acc_p(BaseProcessor):
         self.res_map.update(alloc_map_curr) 
         self.update_queue(alloc_map_curr)
 
-
         # predict the next event in this queue
         duation_acc_p = self.predict_next(curr_t)
-        # state display 
         if self.sys_state == "R":
             print_if_verbose(f"\t[{self.id}] Enter reallocation progress at {curr_t}")
-            type_ = "reallocate"
-        else:
-            type_ = "finish" 
-        # TODO: the event info is not accurate, should be removed in the future.
-        # if duation_acc_p == float("inf"):
-        #     print(f"\tNo accelerator event in future at {curr_t}")
-        # else:
-        #     print(f"\tNext accelerator {type_} event at {curr_t + duation_acc_p}")
-
         return duation_acc_p
     
     def update_queue(self, alloc_map_curr):
@@ -887,19 +833,3 @@ class Acc_p(BaseProcessor):
                 return float("inf")
             duation_acc_p = min(actual_running)
         return duation_acc_p
-
-
-# latency model: 
-# 总执行时间分解为三个关键组成部分来建模延迟（执行时间）：计算、访存/传输和调度。
-
-# 首先，资源分配过程是不aware 访存延迟和调度开销这些运行时数据的。调度器能看到的只有分区内带宽和tile两种资源。
-# 任务的计算延迟：
-# （NN 任务）等价算数操作数量*非阻塞执行时间占比/设备算力FLOPS 
-# （其他程序）指令数量*CPI/CPU频率
-# 为了同一抽象，这里统一为，
-# 计算延迟=架构无关的操作数量/使用算力/(1-通信时间占比)
-
-# 任务初始定义：基准指令数
-# 设备定义：单位计算单元算力，计算单元容量
-# 运行时参数：通信延迟占比
-
