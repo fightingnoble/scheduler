@@ -3238,3 +3238,11 @@ Gurobi 持久修复：
 Git recovery：提交后执行 `git revert --no-edit "$(git log --format=%H --grep='refactor: finalize approach package migration' -1)"`，可整体反向本批 tracked 变更。若只需恢复旧根 import 兼容，另提案从基线恢复七个壳并反向对应 import 测试，不要部分恢复实现文件。
 
 System recovery（只在明确决定撤销持久防护时执行）：恢复 `/etc/systemd/system/gurobi-hostid.service.bak-20260913` 到 unit 原路径，删除 `/usr/local/sbin/gurobi-hostid-setup`，运行 `systemctl daemon-reload` 后重启旧 unit；最后仅当 `~/gurobi.lic` 仍是本批创建的符号链接时删除它。旧 unit 会重新暴露中间命令失败被掩盖的问题，因此回退不等于推荐状态。
+
+## 2026-12-20 | 重构主线交接核对
+
+仅更新 `CLEANUP_STATUS.md` 和本记录。核对审计分支 HEAD、上游跟踪引用（均为 `9c434d4`）、提交历史、协作末条和关键调用。将跨批次进度、保留与延期决定、下一批建议放到全局状态顶部，纠正 B28 仍待提交的旧表述。guard pre 通过，末条 E0128 已关闭，下一写入者为 Codex。
+
+静态核对还发现 `export_summary()` 的 raw 分支调用缺少必需的 `data_groups`。建议与已有分箱绘图预期失败一起复现。本次未运行实验或 pytest，未修改业务代码、测试、环境或对话，未开启新实施批次。
+
+回退本次文档快照可执行 `git revert --no-edit "$(git log -1 --format=%H --fixed-strings --grep='docs: summarize scheduler refactoring handoff')"`。

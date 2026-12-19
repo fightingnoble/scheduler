@@ -1,25 +1,43 @@
 # Cleanup status
 
-Last updated: 2026-09-13 (B28 verified after a real WSL restart; 316 passed, 1 known xfailed; this file's containing commit is the batch snapshot)
+Last updated: 2026-12-20（交接核对，最近的代码快照为 `9c434d4`，测试数据来自该批记录）。
 
-This is the canonical global status file for the scheduler cleanup work. It supersedes `cleanup/history/phase1/PHASE1_STATUS_FOR_NEXT_AGENT.md` as the main entry point for future agents.
+## Current Execution State
 
-Use this file to understand the current cleanup state, approved decisions, executed batches, protected areas, and next actions. Use `FILE_ADJUSTMENT_RECORD.md` for the global action/change history.
+> 本文件是全局状态的唯一入口，已取代 `PHASE1_STATUS_FOR_NEXT_AGENT.md`。新 agent 从这里开始，读到 Historical Coordination Context 即可停下。下方历史中的阻塞、角色和下一步只反映当时情况。
 
-## Current Execution State (authoritative, 2026-09-13)
+### 重构主线与接手顺序
 
-> 只有本节是当前状态。其后的旧门禁、旧角色和旧“下一步”均为历史证据，不得覆盖本节。
+**目标**　从论文实验入口沿调用链分离动态仿真、离线装箱与旧调度代码，保持现行算法和实验结果可复核，便于后续从 `test_pipeline` 选择性合入功能。最近一批已关闭，全仓审查仍未完成，当前没有在途实施任务。
 
-- **B28 已执行并验证；本文件所在提交就是本批回退快照。** 执行基线为 `f792ca02e9e121d0884a1e3468ec5dec56c59dfa`；用户已直接批准整批，reviewer 在 E0127 批准原范围。用户随后明确纠正 HostID 会随 WSL 重启变化，因此持久化修复按用户直接指令完成。
+| 模块 | 已完成 | 待处理或保留的边界 |
+| --- | --- | --- |
+| 动态仿真 | `main_approach.py` 调用 `approach/` 下的初始化、仿真和统计。七个根目录转发文件已移除。 | 外部脚本须用包路径，旧模块名的 pickle 需单独核查。 |
+| 调度与装箱 | `sched/global_sched_alloc.py` 和 `global_sched_repack.py` 分管初次分配和重装箱，公用初始化收进 `sim_main.init_sched_components()`，调度表事件与调试样例已分离。 | 保留 `sched/global_sched.py` 公共入口和 `sched/runtime_legacy/` 中仍被借用的组件。原 `perform_bin_packing()` 拆分提案已取消，调度表类内暂不再拆。 |
+| 代码与测试整理 | 已归档部分旧仿真链、任务、消息、映射和实验辅助代码，清理已确认闲置的依赖。根目录 27 个测试及诊断脚本已归入 `tests/`，手工场景保留在 `tests/helpers/`。 | 继续从 `scripts/motiv_exp_runner.py`、`scripts/abla_exp_runner.py` 和 `main_approach.py` 深度优先核对，未决项原位保留。 |
+
+**建议下一批，尚未授权实施**　先处理统计导出。对照 `approach/approach_collector.py` 的 `export_summary()` 和 `plot_motiv_case3()`。分箱绘图缺少统计参数，见 `tests/test_updated_stats.py` 的 strict xfail。散点图调用也缺少 `data_groups`，仅静态核对，需补复现。两种模式一起验证导出和绘图，修复后把预期失败改为正常断言。
+
+**另行设计**　默认 guided/fixcore Repack 沿用首次布局，基线通过不能证明备用装箱可用。历史 scratch 用例报告成功却放置了 0 个任务。将 `sched/bin_ops.py` 迭代器耗尽、greedy 路径、Repack 事件推进和 `sched/pre_alloc_new.py` 的方案计算与提交分离一起评估。先验证实际放置的任务集合，再决定是否启用。见 [历史审查 E0029、E0031](cleanup/history/AGENT_DIALOGUE_HISTORY.md)。
+
+**工作约定**
+
+- 仅在 `~/git_repo/scheduler-audit-20260612` 的 `audit/minimal-from-test_pipeline-20260612` 处理 tracked/index。以 `master` 为对照，每批先查实际 HEAD。原工作树、`test_pipeline` 和未跟踪内容不动。
+- 优先移动并适配 import，保留类内部和暂未使用的通用工具、全局参数及数学助手。未经明确批准不动 `.claude/`、`claude_talk/`、`doc/{spec,guide,dev}/` 和受保护测试，不改变行为或接口。
+- 按 [协作规则](AGENT_DIALOGUE.md) 一次提完整模块链，Codex 提案和最终复核，reviewer 审查并实施。上次事件 E0128 已关闭，写入前重新跑 guard pre。每次动作同步本文件和 [变更历史与回退命令](FILE_ADJUSTMENT_RECORD.md)，每批独立提交。
+- 测试环境和入口见 [CLAUDE.md](CLAUDE.md)。在 `conda activate gurobi` 后跑 `python -m pytest -q tests/test_binpack_pipeline_contract.py` 和 `python -m pytest -q`，涉及路径时核对三个入口。非交互环境用该文档指定的 Python。
+
+### 最近完成的代码批次（B28，2026-09-13）
+
+- **已提交并推送**至审计分支，快照 `9c434d4`，父提交 `f792ca0`。本次核对时 HEAD 与本地上游跟踪引用一致。
 - **运行行为：** 没有修改调度算法、Repack/Split 决策、生产函数接口或依赖。唯一有意兼容变化是旧的根模块导入（例如 `import approach_sim`）不再支持；仓库内调用方全部改用 `approach.approach_*`。
 - **Approach 归类：** 七个实现保留在 `approach/`，七个根目录转发壳已完全移除，没有留下空引用文件。当前代码和现行文档中没有旧根模块 import，包契约会同时检查物理文件不存在和模块不可解析。
 - **测试归类：** 五个不能自动收集的手工/历史场景完整移到 `tests/helpers/`，由 `tests/conftest.py` 明确排除。它们没有被删除。过期 collector 测试按当前数据结构修正；另为 `StatisticsCollector.export_summary()` 的旧绘图签名缺陷增加 strict xfail，生产缺陷本批不顺手修改。
 - **验证：** 真实终止并重启 Ubuntu-20.04 后，`gurobi-hostid.service` 于本次启动自动运行成功；不设置 `GRB_LICENSE_FILE` 仍能用 Gurobi 11.0.3 创建模型，加载的是 2027-03-14 到期许可证。完整 pytest 为 `316 passed, 1 xfailed`；B10 Split/Repack 行为基线单独为 `3 passed`；B28 approach/collector 专项为 `15 passed, 1 xfailed`。
 - **环境防护：** `~/gurobi.lic` 指向有效许可证；`/usr/local/sbin/gurobi-hostid-setup` 从许可证动态读取 HostID，每次启动创建或校正 `bond0` 并验证结果；`/etc/systemd/system/gurobi-hostid.service` 已启用。实际 HostID、MAC 和许可证 key 不写入仓库。
-- **协作基础设施：** E0125 的 guard 空活动区修复及第 7 项专项测试仍包含在本次待提交改动中。Claude reviewer 因使用额度暂不可用；Codex 没有代写 reviewer 裁决，最终实现和用户直接纠正将以 RECOVERY/RESULT 事件如实追加。
+- **协作收尾**　reviewer 批准范围并完成主要迁移，额度中断后 Codex 按用户指令接手。E0128 已记录例外收尾，空活动区守卫修复和回归测试一并提交。
 - **范围：** 只处理 tracked/index 内容；`cleanup/history/.guard_journal/` 等 untracked 文件不暂存。没有操作 `/home/zhangchg/git_repo/scheduler`，也没有修改 `.claude/`、`claude_talk/` 或依赖。
 - **报告：** 中文复核摘要见 `cleanup/reports/review-packets/REVIEW_PACKET_BATCH_B28-APPROACH-PACKAGE-FINALIZATION.md`，机器结果见 `cleanup/reports/b28-approach-package-finalization.json`。
-- **下一步：** B28 关闭。后续另开批次修复 `export_summary()`；不要把该生产修复追写进 B28。远端同步状态以 `git status --short --branch` 为准。
 
 ## Historical Coordination Context (not current instructions)
 
