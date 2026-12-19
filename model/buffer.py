@@ -7,9 +7,8 @@ from __future__ import annotations
 import collections
 import typing
 import copy
-from queue import Queue
-from model.message.Context_message import ContextMsg
 if typing.TYPE_CHECKING:
+    from model.message.Context_message import ContextMsg
     from task.task_agent import ProcessBase
 
 class Data(object):
@@ -71,7 +70,7 @@ class Buffer(object):
         return tgt_buffer
 
     def put(self, data:Data, verbose:bool=False):
-        if self.capacity != -1 and self.remain_cap <= data.size:
+        if self.capacity != -1 and self.remain_cap < data.size:
             return False
         if verbose:
             print("put data: ", data.data_id)
@@ -108,7 +107,7 @@ class Buffer(object):
         LifeTimeModel.pop_timeout(self, data_type, curr_t, verbose)
 
     def recyle_no_ref(self, data_type, verbose:bool=False):
-        LifeTimeModel.pop_timeout(self, data_type, verbose=verbose)
+        LifeTimeModel.recyle_no_ref(self, data_type, verbose=verbose)
 
     def retain_most_recent(self, data_type, curr_t:float=None, verbose:bool=False):
         LifeTimeModel.retain_most_recent(self, data_type, curr_t, verbose=verbose)
@@ -136,8 +135,9 @@ class LifeTimeModel(object):
                         keyed_by_data_id[data.data_id] = [data]
                     elif metric_fn(data) - ref_clk>= 0:
                         keyed_by_data_id[data.data_id].append(data)
-                    elif verbose: 
-                        print("pop data: ", data.data_id, data.pid, data.processed_done_time, data.life_time, curr_t)
+                    else:
+                        if verbose:
+                            print("pop data: ", data.data_id, data.pid, data.processed_done_time, data.life_time, curr_t)
                         buffer.remain_cap += data.size
                         pop_status = True
                     tgt_buffer[pid].pop(0)
@@ -180,7 +180,7 @@ class LifeTimeModel(object):
         sort_fn = lambda x: (x.data_id, x.event_time)
         tgt_buffer = buffer.buffer_mux(data_type)
         for pid in list(tgt_buffer.keys()):
-            for data in tgt_buffer[pid]:
+            for data in tgt_buffer[pid].copy():
                 if len(data.ref_pid) == 0:
                     if verbose: 
                         print("pop data: ", data.data_id)
@@ -204,6 +204,10 @@ class LifeTimeModel(object):
                 data = tgt_buffer[pid][0]
                 if data.data_id not in keyed_by_data_id:
                     keyed_by_data_id[data.data_id] = data
+                else:
+                    buffer.remain_cap += data.size
+                    if verbose:
+                        print("pop data: ", data.data_id)
                 tgt_buffer[pid].pop(0)
             tgt_buffer[pid] = list(keyed_by_data_id.values())
             tgt_buffer[pid].sort(key=buffer.sort_fn)

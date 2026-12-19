@@ -1,8 +1,5 @@
-import numpy as np
-from typing import Dict, List, Tuple, Set, Optional
-from collections import defaultdict
-import heapq
-import time
+from typing import Dict, List, Set, Tuple
+
 
 class Tile2DMeshMapper:
     """
@@ -64,7 +61,7 @@ class Tile2DMeshMapper:
         
         # 2. 尝试连通区域（BFS搜索）
         if not candidates:
-            visited = set()
+            visited = {start_pos}
             queue = [(start_pos, [start_pos])]
             
             while queue and len(candidates) < 10:  # 限制搜索数量
@@ -101,10 +98,7 @@ class Tile2DMeshMapper:
         Returns:
             cost: 移动成本
         """
-        if task_id not in prev_allocation:
-            return 0  # 新任务
-        
-        old_tiles = prev_allocation[task_id]
+        old_tiles = prev_allocation.get(task_id, set())
         new_tiles_set = set(new_tiles)
         
         # 计算差集大小
@@ -142,7 +136,12 @@ class Tile2DMeshMapper:
             # 数量不变，成本最低
             return 0
     
-    def find_optimal_allocation(self, task_requirements: Dict[str, int], 
+    def validate_requirements(self, task_requirements: Dict[str, int]) -> None:
+        counts = task_requirements.values()
+        if any(n < 0 for n in counts) or sum(counts) > self.total_tiles:
+            raise ValueError("Invalid tile demand for this mesh")
+
+    def find_optimal_allocation(self, task_requirements: Dict[str, int],
                                prev_allocation: Dict[str, Set[Tuple[int, int]]]) -> Dict[str, Set[Tuple[int, int]]]:
         """
         找到最优的资源分配方案
@@ -154,83 +153,49 @@ class Tile2DMeshMapper:
         Returns:
             新的分配方案
         """
-        start_time = time.time()
-        
-        # 清理已结束的任务
-        for task_id in list(self.current_allocation.keys()):
-            if task_id not in task_requirements:
-                for pos in self.current_allocation[task_id]:
-                    self.tile_occupancy.pop(pos, None)
-                self.current_allocation.pop(task_id)
-        
-        # 贪心算法：优先处理移动成本最低的任务
-        allocation_result = {}
-        available_tiles = set()
-        
-        # 收集所有可用tile
-        for x in range(self.mesh_width):
-            for y in range(self.mesh_height):
-                if (x, y) not in self.tile_occupancy:
-                    available_tiles.add((x, y))
-        
-        # 按优先级排序任务（移动成本低的优先）
-        task_priorities = []
-        for task_id, required_tiles in task_requirements.items():
-            # 修正：使用正确的优先级计算
-            cost = self.calculate_priority_cost(task_id, required_tiles, prev_allocation)
-            task_priorities.append((cost, task_id, required_tiles))
-        
-        # 按移动成本排序
-        task_priorities.sort()
-        
-        # 分配资源
-        for _, task_id, required_tiles in task_priorities:
-            best_allocation = None
-            min_cost = float('inf')
-            
-            # 如果是现有任务，优先尝试保持原位置
-            if task_id in prev_allocation:
-                old_tiles = prev_allocation[task_id]
-                if len(old_tiles) >= required_tiles:
-                    # 可以保持原位置，选择前required_tiles个
-                    candidate = set(list(old_tiles)[:required_tiles])
-                    if all(tile in available_tiles for tile in candidate):
-                        best_allocation = candidate
-                        min_cost = 0
-            
-            # 如果无法保持原位置，寻找最优新位置
-            if best_allocation is None:
-                # 尝试从每个可用位置开始分配
-                for start_pos in available_tiles:
-                    candidates = self.get_connected_tiles(start_pos, required_tiles)
-                    
-                    for candidate in candidates:
-                        candidate_set = set(candidate)
-                        if all(tile in available_tiles for tile in candidate_set):
-                            # 计算移动成本
-                            cost = self.calculate_movement_cost(task_id, candidate_set, prev_allocation)
-                            if cost < min_cost:
-                                min_cost = cost
-                                best_allocation = candidate_set
-                
-                # 如果还是没找到，使用任意可用tile
-                if best_allocation is None:
-                    available_list = list(available_tiles)
-                    if len(available_list) >= required_tiles:
-                        best_allocation = set(available_list[:required_tiles])
-            
-            if best_allocation:
-                allocation_result[task_id] = best_allocation
-                # 更新占用状态
-                for tile in best_allocation:
-                    self.tile_occupancy[tile] = task_id
-                    available_tiles.discard(tile)
-                self.current_allocation[task_id] = best_allocation
-        
-        execution_time = (time.time() - start_time) * 1_000_000  # 转换为微秒
-        print(f"映射算法执行时间: {execution_time:.2f} μs")
-        
-        return allocation_result
+        self.validate_requirements(task_requirements)
+        available = {(x, y) for x in range(self.mesh_width) for y in range(self.mesh_height)}
+        allocation = {}
+        # Reserve continuing tasks first. Finished tasks and surplus tiles are free.
+        for task_id, count in task_requirements.items():
+            if not count:
+                continue
+            old = prev_allocation.get(task_id, set())
+            kept = set(sorted(old & available)[:count])
+            allocation[task_id] = kept
+            available.difference_update(kept)
+
+        self.tile_occupancy = {
+            tile: task_id for task_id, tiles in allocation.items() for tile in tiles
+        }
+        # Grow existing regions before placing new tasks in the remaining holes.
+        for task_id in sorted(allocation, key=lambda task: not allocation[task]):
+            tiles = allocation[task_id]
+            needed = task_requirements[task_id] - len(tiles)
+            if not needed:
+                continue
+            if tiles:
+                # Prefer free neighbors of the retained region.
+                def distance(pos):
+                    return min(self.manhattan_distance(pos, old) for old in tiles)
+
+                extra = sorted(available, key=lambda pos: (distance(pos), pos))[:needed]
+            else:
+                extra = None
+                for start in sorted(available):
+                    candidates = self.get_connected_tiles(start, needed)
+                    if candidates:
+                        extra = candidates[0]
+                        break
+                if extra is None:  # Fragmented free space.
+                    extra = sorted(available)[:needed]
+            tiles.update(extra)
+            available.difference_update(extra)
+            for tile in extra:
+                self.tile_occupancy[tile] = task_id
+
+        self.current_allocation = allocation
+        return {task: tiles.copy() for task, tiles in allocation.items()}
     
     def get_allocation_summary(self) -> Dict:
         """获取分配摘要"""

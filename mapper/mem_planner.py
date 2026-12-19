@@ -22,7 +22,7 @@ Objective:
 """
 
 from __future__ import annotations
-from typing import List, Dict, Set, Union
+from typing import List, Dict, Set
 from dataclasses import dataclass, field, asdict
 from collections import OrderedDict
 import os, json
@@ -187,19 +187,18 @@ class MemMap(list):
                 region.offset = offset + size
                 region.update_size()
             else:
-                # not left
+                # Preserve the right remainder before shortening the left one.
+                if new_alloc.nextoffset < region.nextoffset:
+                    self.free_interv.insert(free_interv_idx + 1, MemRegion(new_alloc.nextoffset, region.nextoffset))
                 region.nextoffset = offset
                 region.update_size()
-                # check if middle                          
-                if offset + size < region.nextoffset:
-                    self.free_interv.insert(free_interv_idx+1, MemRegion(offset+size, region.nextoffset))
         else:
             self.free_interv.pop(free_interv_idx)
                 
     def release(self, idx):
         region = self.position_recoder[idx].copy() #.to_mem_region()
         # update the free interval
-        free_interv_idx = -1
+        free_interv_idx = len(self.free_interv)
         if len(self.free_interv) == 0:
             self.free_interv.append(region)
             return
@@ -209,9 +208,6 @@ class MemMap(list):
                 if region.offset < self.free_interv[i].offset:
                     free_interv_idx = i
                     break
-            if free_interv_idx == -1:
-                self.free_interv.append(region)
-                return
             # interval merge: region, free_interv[free_interv_idx-1] and free_interv[free_interv_idx]
             if free_interv_idx > 0:
                 region_left = region.offset == self.free_interv[free_interv_idx-1].nextoffset
@@ -288,11 +284,7 @@ class MemMap(list):
             searched best position for the block
         """
 
-        size_cache = np.array([interv.size for interv in self.free_interv if interv.size >= block.s])
-        # get the legal interval with minimal size
-        max_size = np.max(size_cache)
-        max_size_idx = np.where(size_cache == max_size)[0][0]
-        return self.free_interv[max_size_idx].offset, max_size_idx
+        return self._fit_by_size(block, max)
     
     def best_fit_placement(self,
         block: Block): 
@@ -306,11 +298,12 @@ class MemMap(list):
             searched best position for the block
         """
 
-        size_cache = np.array([interv.size for interv in self.free_interv if interv.size >= block.s])
-        # get the legal interval with minimal size
-        min_size = np.min(size_cache)
-        min_size_idx = np.where(size_cache == min_size)[0][0]
-        return self.free_interv[min_size_idx].offset, min_size_idx
+        return self._fit_by_size(block, min)
+
+    def _fit_by_size(self, block, select):
+        candidates = (i for i, region in enumerate(self.free_interv) if region.size >= block.s)
+        idx = select(candidates, key=lambda i: self.free_interv[i].size)
+        return self.free_interv[idx].offset, idx
 
     def try_to_place(self, 
                      block: Block, strategy: str = 'first_fit'): 
