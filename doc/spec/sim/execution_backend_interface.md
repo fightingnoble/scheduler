@@ -13,7 +13,7 @@
 - `predict_next_completion(spec, allocated_cores, base_power, state) -> float`：返回距离任务完成的剩余时间。
 - `advance(spec, allocated_cores, base_power, elapsed_time, state) -> StepAdvanceResult`：返回推进后的剩余计算量、剩余访存时间、消耗工作量与完成标志。
 
-`TaskExecState` 显式拆分 `remaining_load` 与 `remaining_io_t`，避免预测包含 `exp_io_t` 而推进未跟踪 I/O 剩余时间的契约断点。
+`TaskExecState` 分别保存 `remaining_load` 与 `remaining_io_t`。`predict_next_completion()` 与 `advance()` 均基于这两项剩余量计算。
 
 ### 2.2 通信与依赖传递后端（`CommBackend`）
 
@@ -37,7 +37,7 @@
 ### 3.1 独立任务 vs 共享资源耦合
 
 - **独立任务模型**（默认理想后端）：单任务瞬时速率仅取决于自身分配核数与 `base_power`，其余任务启停不改变其剩余时间。
-- **共享资源耦合模型**（NoC / DRAM 带宽竞争）：活跃任务集合变更时，其他在跑任务的等效带宽或访存延迟会随之变化。因此，调度层在每个改变活跃集合的事件步结束时，必须对全部运行中任务重新调用 `predict_next_completion()`，而非缓存上一步的完成时刻。
+- **共享资源耦合模型**（NoC / DRAM 带宽竞争）：活跃任务集合变更时，其他在跑任务的等效带宽或访存延迟会随之变化。因此，调度层在每个改变活跃集合的事件步结束时，必须对全部运行中任务重新调用 `predict_next_completion()`。
 
 ### 3.2 与事件驱动主循环及外部步进仿真器的同步协议
 
@@ -49,16 +49,16 @@
 4. **注册新通信事件**：对本步新完成的任务调用 `backend.schedule_transfers()`，将 `arrival_time > curr_t` 的边压入 `comm_queue`（全为 `<= curr_t` 时直接调用 `G.mark_finish(pid)`）。
 5. **调度与统计**：执行 `update_ready()` 与 `sched()`；若触发动态重分配，调用 `compute_realloc_latency()` 进入 `R` 阻塞状态，并将耗时记入 `StatisticsCollector`。
 
-**终止条件不变量**：只要 `G.nodes()` 非空、`curr_hp < num_hp` 或 `comm_queue` 非空，事件循环不得提前退出。
+**终止条件不变量**：`G.nodes()` 非空、`curr_hp < num_hp` 或 `comm_queue` 非空时，事件循环继续运行。
 
 ## 4. 现有底层资产适配器蓝图
 
-| 目标协议 | 复用资产 | 最小适配器职责 | 接入前必修缺陷 |
+| 目标协议 | 复用资产 | 最小适配器职责 | 资产须满足的行为 |
 | --- | --- | --- | --- |
 | `ComputeBackend` | `model/performance.py`, `model/resource_agent.py` | 封装 M/M/1 拥塞延迟与按步进度裁剪，输出 `StepAdvanceResult` | 统一 FLOPs / 秒 / 归一化时间单位 |
-| `CommBackend` | `model/noc.py`, `model/message/data_pipe.py` | 将在途数据与有效带宽转为 `CommTransfer.arrival_time` | 修复 `data.size` 混存秒数；补全 `NoC_model.update_overtime()` 积压消耗；修复 `ctypes.Union` 误用 |
-| `ReallocOverheadBackend` | `tile_2d_mesh_mapper_fixed.py`, `model/barrier_agent.py` | 用 `max(|A\B|, |B\A|)` 与实际迁移字节数估算阻塞时长 | 修复连续调用时在跑任务旧 Tile 重复占用 |
-| `PlacementMemoryHook` | `mapper/mem_planner.py`, `model/buffer.py`, `model/lru.py` | 执行字节级容量检查与连续地址/Tile 分配 | 修复 `MemMap.alloc()` 中间切分、`release()` 左合并与 `Buffer` 满容量准入条件 |
+| `CommBackend` | `model/noc.py`, `model/message/data_pipe.py` | 将在途数据与有效带宽转为 `CommTransfer.arrival_time` | `data.size` 以字节计；`NoC_model.update_overtime()` 按经过时间消耗积压；类型注解使用合法类型 |
+| `ReallocOverheadBackend` | `tile_2d_mesh_mapper_fixed.py`, `model/barrier_agent.py` | 用 `max(|A\B|, |B\A|)` 与实际迁移字节数估算阻塞时长 | 连续调用时在跑任务的 Tile 占用集合保持互斥 |
+| `PlacementMemoryHook` | `mapper/mem_planner.py`, `model/buffer.py`, `model/lru.py` | 执行字节级容量检查与连续地址/Tile 分配 | `MemMap.alloc()` 按切分后的区间更新；`release()` 向左合并相邻空闲块；`Buffer` 接受刚好装满容量的请求 |
 
 ## 5. 数据结构与主循环挂载点
 

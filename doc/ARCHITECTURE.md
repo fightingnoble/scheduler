@@ -1,6 +1,6 @@
 # 项目架构与设计说明书
 
-本文从第一性原理出发，对照论文设计（`82406d1:doc/spec/paper.tex`）与当前源码，说明系统的核心模块划分、已接入主链路的精简实现逻辑、暂未接入但有复用价值的底层资产，以及调度层与执行仿真层的隔离边界。
+本文对照论文设计（`82406d1:doc/spec/paper.tex`）与当前源码，说明多核实时 DAG 调度的模块划分、主链路步骤、可复用底层资产，以及调度层与执行仿真层的隔离边界。
 
 ## 1. 核心问题与策略空间
 
@@ -16,7 +16,7 @@
 
 `reserv` 为统一框架：去掉 repack（`ratioB=-1`）退化为 `pglb`，再设 `num_bins=1` 退化为 `glb`；设 `num_bins=-1` 退化为 `cyc-S`，再去掉 repack 退化为 `cyc`。
 
-## 2. 第一性原理的六大核心模块与依赖拓扑
+## 2. 六大核心模块与依赖拓扑
 
 按论文决策变量与源码职责，系统归纳为六个核心模块：
 
@@ -44,7 +44,14 @@ flowchart LR
     HW["model/ & mapper/ & tile_2d_mesh_mapper_fixed.py"] -. "规划适配" .-> BE
 ```
 
-当前活跃非测试/非归档 Python 文件共 75 个，跨文件依赖边 221 条（经块 1 最小割清理伪导入后，由 77 文件 / 240 条边收拢而成）。仅存在 6 条双向引用（均受 `TYPE_CHECKING` 或旧运行时内部互调约束）：`model/buffer.py <-> task/task_agent.py`、`model/buffer.py <-> model/message/Context_message.py`、`model/message/Context_message.py <-> task/task_agent.py`、`model/resource_agent.py <-> sched/scheduling_table.py`、`model/resource_agent.py <-> task/task_agent.py`、`sched/runtime_legacy/sched_fn.py <-> sched/runtime_legacy/scheduler_agent.py`。
+当前活跃非测试、非归档 Python 文件共 75 个，跨文件依赖边 221 条。双向引用共 6 条，均受 `TYPE_CHECKING` 或旧运行时内部互调约束：
+
+- `model/buffer.py` ↔ `task/task_agent.py`
+- `model/buffer.py` ↔ `model/message/Context_message.py`
+- `model/message/Context_message.py` ↔ `task/task_agent.py`
+- `model/resource_agent.py` ↔ `sched/scheduling_table.py`
+- `model/resource_agent.py` ↔ `task/task_agent.py`
+- `sched/runtime_legacy/sched_fn.py` ↔ `sched/runtime_legacy/scheduler_agent.py`
 
 ## 3. 已接入主链路的精简实现逻辑
 
@@ -61,7 +68,7 @@ flowchart LR
 
 ## 4. 暂未接入但可复用的底层资产手册
 
-以下 5 组模块是作者历史上为精确建模与物理映射手写的资产，当前大部分未接入 `approach/` 主循环。每组均已核实完整度与复用方向：
+以下 5 组模块用于精确建模与物理映射，当前大部分未接入 `approach/` 主循环：
 
 ### 4.1 NoC 与消息通信通道（对应 `CommBackend`）
 
@@ -107,4 +114,4 @@ flowchart LR
 
 ## 5. 调度层与执行仿真层隔离
 
-系统已通过 `approach/exec_backend.py` 建立调度层与底层硬件/通信执行仿真层的隔离协议，并在事件驱动主循环中完成最小侵入挂载（默认 `IdealExecutionBackend` 与原 `approach_Eq` 公式保持零回归）。完整协议与适配器蓝图见 [doc/spec/sim/execution_backend_interface.md](spec/sim/execution_backend_interface.md)。
+系统通过 `approach/exec_backend.py` 隔离调度层与执行仿真层，默认实现 `IdealExecutionBackend` 使用 `approach/approach_Eq.py` 现行公式。完整协议与适配器蓝图见 [doc/spec/sim/execution_backend_interface.md](spec/sim/execution_backend_interface.md)。
