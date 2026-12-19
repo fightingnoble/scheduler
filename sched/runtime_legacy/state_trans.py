@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from sched.scheduler_agent import Scheduler
+    from sched.runtime_legacy.scheduler_agent import Scheduler
     
 import numpy as np
 import warnings
@@ -19,7 +19,7 @@ from model.streaming_processing.wartermark_strategy import WatermarkStrategy
 
 from task.task_agent import ProcessInt
 from sched.scheduling_table import SchedulingTableInt, init_event
-from sched.monitor_agent import get_rsc_2b_released
+from sched.runtime_legacy.monitor_agent import get_rsc_2b_released
 
 
 

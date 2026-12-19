@@ -14,7 +14,7 @@ from model.task_queue_agent import TaskQueue
 from sched.scheduling_table import SchedulingTableInt
 from sched.sort_function import get_process_sort
 from sched.bin_ops import sort_bin_list_EAT, sort_bin_list_by_barycenter
-from sched.monitor_agent import get_rsc_2b_released, get_target_bin_id
+from sched.runtime_legacy.monitor_agent import get_rsc_2b_released, get_target_bin_id
 from sched.ref_alloc_search import TaskConstraints
 
 

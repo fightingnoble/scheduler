@@ -70,15 +70,14 @@ def test_updated_statistics():
     assert stats.dist_overall_realloc.total_processed_count == 1
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="export_summary calls plot_load_latency_binned with its retired signature",
-)
-def test_export_summary_uses_current_plot_signature(tmp_path):
+@pytest.mark.parametrize("mode", ["binned", "raw"])
+def test_export_summary_uses_current_plot_signature(tmp_path, mode):
     stats = StatisticsCollector()
+    stats.motiv3_mode = mode
     stats.init_partition_stats("acc_p0", 1, 1.0)
     stats.set_task_cnt(1)
     stats.set_path("stat", str(tmp_path / "summary.txt"))
-    stats.set_path("motiv3", str(tmp_path / "load-latency.pdf"))
+    stats.set_path("motiv3", str(tmp_path / f"load-latency-{mode}.pdf"))
 
     stats.export_summary()
+    assert (tmp_path / "summary.txt").is_file()

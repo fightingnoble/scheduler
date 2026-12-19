@@ -88,11 +88,11 @@ from global_var import *
 from model.task_queue_agent import TaskQueue 
 from task.task_agent import ProcessInt
 import copy
-from sched.scheduler_agent import Scheduler, glb_dynamic_sched_step
-from sched.monitor_agent import Monitor
+from sched.runtime_legacy.scheduler_agent import Scheduler, glb_dynamic_sched_step
+from sched.runtime_legacy.monitor_agent import Monitor
 
-from sched.scheduler_agent import load_sched_tab
-from sched.monitor_agent import Monitor
+from sched.runtime_legacy.scheduler_agent import load_sched_tab
+from sched.runtime_legacy.monitor_agent import Monitor
 from task.spec import Spec
 from model.message.msg_dispatcher import MsgDispatcher
 from model.message.data_pipe import DataPipe, TriggerPipe

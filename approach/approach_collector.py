@@ -2443,10 +2443,7 @@ class StatisticsCollector:
 
         # 1. Generate the new comprehensive summary
         full_summary = self.get_full_summary(num_bins, p_list)
-        if self.motiv3_mode == 'raw':
-            self.plot_load_latency_raw(save_path=self.path["motiv3"])
-        else:
-            self.plot_load_latency_binned(percentile=0.99, save_path=self.path["motiv3"])
+        self.plot_motiv_case3(collector_base=self, percentile=0.99, save_path=self.path["motiv3"])
         # 2. Format the comprehensive summary
         formatted_summary = self._format_summary_for_print(full_summary, p_list)
         

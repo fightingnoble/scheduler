@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from sched.scheduler_agent import Scheduler
+    from sched.runtime_legacy.scheduler_agent import Scheduler
     
 import numpy as np
 import math, warnings
@@ -23,7 +23,7 @@ from model.performance import slack_comp
 
 from task.task_agent import ProcessInt
 from sched.scheduling_table import SchedulingTableInt, process_tab_event, parse_event_msg
-from sched.monitor_agent import Monitor
+from sched.runtime_legacy.monitor_agent import Monitor
 from sched.runtime_legacy.sched_utils import *
 from sched.runtime_legacy.state_trans import *
 from sched.placement import update_phy_posi

@@ -14,7 +14,7 @@ from model.task_queue_agent import TaskQueue
 from sched.scheduling_table import SchedulingTableInt
 from sched.sort_function import get_process_sort
 from sched.bin_ops import sort_bin_list_EAT, sort_bin_list_by_barycenter, index_preeempt_num_cores_by_interval
-from sched.monitor_agent import get_rsc_2b_released, get_target_bin_id
+from sched.runtime_legacy.monitor_agent import get_rsc_2b_released, get_target_bin_id
 
 def glb_alloc_new(process_dict, quantum_check_en, quantumSize, timestep, exec_t_comp_ratioA, ready_queue, running_queue, rsc_recoder, 
                   rsc_recoder_his, issue_list, preempt_list, iter_next_bin_obj, bin_list:TaskQueue, bin_name_list, n_slot, curr_t, 

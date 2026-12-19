@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING, List
 if TYPE_CHECKING:
-    from sched.scheduler_agent import Scheduler
+    from sched.runtime_legacy.scheduler_agent import Scheduler
 
 def core_mapping_1d(core_num_list:List[int]):
     """

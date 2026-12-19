@@ -14,7 +14,7 @@ from model.message.data_pipe import DataPipe
 
 from task.task_agent import ProcessInt
 from sched.scheduling_table import SchedulingTableInt
-from sched.monitor_agent import Monitor
+from sched.runtime_legacy.monitor_agent import Monitor
 from sched.runtime_legacy.sched_fn import *
 from collections import defaultdict
 

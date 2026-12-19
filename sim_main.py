@@ -11,9 +11,9 @@ from model.message.data_pipe import DataPipe, TriggerPipe
 from sched.scheduling_table import SchedulingTableInt
 from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin, Bin_list_print
 from model.resource_agent import Resource_model_int
-from sched.scheduler_agent import Scheduler
+from sched.runtime_legacy.scheduler_agent import Scheduler
 from sched.placement import core_mapping_1d
-from sched.monitor_agent import Monitor
+from sched.runtime_legacy.monitor_agent import Monitor
 from model.task_queue_agent import TaskQueue
 from utils import dump_and_check, load_pickle, update_df, check_parents_path, build_path_old, get_case_path_str
 from global_var import *

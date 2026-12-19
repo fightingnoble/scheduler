@@ -25,14 +25,14 @@ from model.message.data_pipe import DataPipe
 from model.position_table import PosTableInt
 from model.performance import slack_comp
 
-from sched.monitor_agent import Monitor
-from sched.scheduler_agent import Scheduler, check_miss, check_complete
-from sched.scheduler_agent import data_pipe_read, pendingToReady
+from sched.runtime_legacy.monitor_agent import Monitor
+from sched.runtime_legacy.scheduler_agent import Scheduler, check_miss, check_complete
+from sched.runtime_legacy.scheduler_agent import data_pipe_read, pendingToReady
 from sched.pre_alloc_new import glb_alloc_new2
 from sched.bin_ops import new_bin, get_initlist_and_biniter, static_1_bin
 from sched.sort_function import get_process_sort
 from sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
-from sched.monitor_agent import get_rsc_2b_released, get_target_bin_id
+from sched.runtime_legacy.monitor_agent import get_rsc_2b_released, get_target_bin_id
 from sched.bin_ops import bin_iter_list
 from networkx import DiGraph
 from functools import reduce
