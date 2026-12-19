@@ -11,28 +11,9 @@ from collections import OrderedDict
 from typing import Callable, Set, List
 from utils import elim_nume_error
 
-from warnings import warn
 import numpy as np
 import time
-from .approach_Eq import (
-    sim_comp_time, 
-    estimate_resource_requirement, 
-    find_legal,
-    normalize_time_to_unit,
-    get_task_load_and_base_size,
-    calculate_slack_time,
-    update_task_progress,
-    cal_load,
-    time_eq,
-    time_gt,
-    time_gtq,
-    time_lt,
-    time_ltq,
-    time_add,
-    time_sub,
-    # 导入新的工厂函数和分布类
-    dist_from_dict, SenVarDist, IOVarDist, LoadVarDist, AccVarDist, Variation
-)
+from .approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
 import re
 
 

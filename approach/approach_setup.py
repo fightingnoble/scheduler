@@ -1,9 +1,11 @@
 
 from task.task_cfg import export_json_graph_utils
+from sched.bin_list_utils import Bin_list_print
+from utils import dump_and_check
 from sim_main import (build_paths_and_ctx, build_workload_and_criticality,
                      init_sched_components, preprocess_args,
-                     apply_forced_num_cores, generate_bin_paths, Bin_list_print,
-                     render_bin_pack_plots, dump_and_check)
+                     apply_forced_num_cores, generate_bin_paths,
+                     render_bin_pack_plots)
 from global_var import *
 from .approach_initiator import instantiate_mygraph_from_json
 

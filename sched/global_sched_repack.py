@@ -11,9 +11,6 @@ if TYPE_CHECKING:
     from typing import List, Dict
     from sched.scheduling_table import SchedulingTableInt
 
-import math
-from collections import OrderedDict, defaultdict
-import numpy as np
 from global_var import *
 from model.resource_agent import Resource_model_int
 from model.task_queue_agent import TaskQueue 
@@ -22,26 +19,16 @@ from model.message.msg_dispatcher import MsgDispatcher
 from model.message.message_handler import message_trigger_event_new
 from model.streaming_processing.wartermark_strategy import WatermarkStrategy
 from model.message.data_pipe import DataPipe
-from model.position_table import PosTableInt
-from model.performance import slack_comp
 
 from sched.runtime_legacy.monitor_agent import Monitor
 from sched.runtime_legacy.scheduler_agent import Scheduler, check_miss, check_complete
 from sched.runtime_legacy.scheduler_agent import data_pipe_read, pendingToReady
 from sched.pre_alloc_new import glb_alloc_new2
-from sched.bin_ops import new_bin, get_initlist_and_biniter, static_1_bin
-from sched.sort_function import get_process_sort
-from sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
-from sched.runtime_legacy.monitor_agent import get_rsc_2b_released, get_target_bin_id
-from sched.bin_ops import bin_iter_list
-from networkx import DiGraph
-from functools import reduce
-from sched.slack_estim import get_chains
+from sched.bin_ops import new_bin, get_initlist_and_biniter
 
 from sched.binpack_config import BinPackConfig
 
 # 默认配置实例（函数签名 fallback；实际运行时由 input_parser 从 JSON 加载）
-from sched.binpack_config import BinPackConfig
 default_binpack_cfg = BinPackConfig()
 
 def push_task_into_bins_new(

@@ -5,13 +5,7 @@ from global_var import FLOPS_PER_CORE
 from .approach_Eq import (
     get_task_load_and_base_size,
 )
-from .approach_def import (
-    Acc_p, 
-    Sen_p, 
-    MyGraph, 
-    GlobalEvent_t, 
-    print_if_verbose,
-)
+from .approach_def import Sen_p, MyGraph, GlobalEvent_t, print_if_verbose
 from .approach_sched import acc_p_factory, PartitionConfig
 from .approach_collector import StatisticsCollector
 

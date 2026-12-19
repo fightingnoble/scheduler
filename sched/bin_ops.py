@@ -6,7 +6,6 @@ if TYPE_CHECKING:
     from model.lru import LRUCache
 
 import numpy as np
-import warnings
 from global_var import *
 from sched.sort_function import get_process_sort
 from sched.scheduling_table import SchedulingTableInt, get_freespace_features

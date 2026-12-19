@@ -7,7 +7,7 @@ from global_var import FLOPS_PER_CORE, elim_nume_error, flop1n_error_tol_abs, ti
 from approach.approach_Eq import SenVarDist, AccVarDist, Variation
 from sched.ref_alloc_search import TaskConstraints
 
-from approach.approach_Eq import find_legal
+from sched.ref_alloc_search import find_legal
 from collections import OrderedDict
 import math
 

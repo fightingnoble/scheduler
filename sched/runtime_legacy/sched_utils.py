@@ -14,7 +14,7 @@ from model.message.Context_message import ContextMsg
 from model.message.data_pipe import DataPipe
 
 from task.task_agent import ProcessInt
-from sched.placement import core_mapping_1d
+from sched.runtime_legacy.placement import core_mapping_1d
 
 def read_msg_queue(sched:Scheduler, curr_t, msg_queue, ready_queue, throttle_list, inactive_list, active_list, 
                    running_queue, process_dict, bin_name, bin_id, res_cfg=None, budget_recoder=None,):

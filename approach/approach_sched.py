@@ -3,7 +3,6 @@ import typing
 if typing.TYPE_CHECKING:
     from .approach_collector import StatisticsCollector
 
-import networkx as nx
 # from example.bm4 import swt_lat
 from collections import OrderedDict
 from utils import core_distr, elim_nume_error

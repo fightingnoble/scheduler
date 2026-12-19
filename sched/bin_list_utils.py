@@ -1,24 +1,16 @@
-from typing import TYPE_CHECKING
 from sched.scheduling_table import SchedulingTableInt
 
-from typing import List, Dict, Tuple, Union, Optional, Iterable, Iterator, Collection
-from collections import OrderedDict
+from typing import List, Dict
 
-from functools import reduce
 import math
 import os
 import numpy as np
-from model.resource_agent import Resource_model_int
-from task.task_agent import ProcessInt, TaskInt
-from global_var import fork_pid_base
 from global_var import *
-from utils import load_pickle
 
 import matplotlib.colors as mcolors
 from matplotlib import pyplot as plt
 # import networkx as nx
 # import matplotlib as mpl
-from model.lru import LRUCache
 
 def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int, str], time_step:float = 1e-6,
                     show=False, save=False, save_path="task_layout_compact.pdf", 

@@ -8,7 +8,6 @@ import warnings
 
 from global_var import *
 from task.task_agent import ProcessInt
-from task.task_agent import TaskInt
 from model.lru import LRUCache
 from model.task_queue_agent import TaskQueue
 from sched.scheduling_table import SchedulingTableInt

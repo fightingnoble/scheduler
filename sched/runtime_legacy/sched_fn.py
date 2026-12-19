@@ -26,7 +26,7 @@ from sched.scheduling_table import SchedulingTableInt, process_tab_event, parse_
 from sched.runtime_legacy.monitor_agent import Monitor
 from sched.runtime_legacy.sched_utils import *
 from sched.runtime_legacy.state_trans import *
-from sched.placement import update_phy_posi
+from sched.runtime_legacy.placement import update_phy_posi
 
 
 def scheduler_step(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
