@@ -2,7 +2,7 @@ from typing import Dict
 import warnings
 from task.task_cfg import gen_workloads
 from task.task_cfg import affinity_cfg
-from sched.global_sched_repack import push_task_into_bins_new
+from sched.offline_greedy import OfflinePackSimContext, push_task_into_bins_new
 from task.task_agent import TaskInt
 from sched.scheduling_table import SchedulingTableInt
 from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
@@ -148,51 +148,6 @@ def build_workload_and_criticality(args, fix_core_map: Dict[str, int] = None, sc
     return hyper_p, glb_n_task_dict, physical_graph_nx, glb_p_list, rsc_map_w
 
 
-def create_scheduler_elements_with_config(args, path_params, path_ctx, workload, num_cores, bin_list):
-    """
-    使用给定的资源配置创建调度器元素
-    
-    Args:
-        args: 命令行参数
-        path_params: 路径参数元组
-        path_ctx: PathContext 实例
-        workload: 工作负载元组
-        num_cores: 核心数
-        bin_list: bin列表
-        
-    Returns:
-        tuple: (task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, 
-                scheduler_list, trace_path, sim_step)
-    """
-    cfg_para_dict, para_scan_group1, para_scan_group2, path_para_dict, \
-    bin_path_format, trace_path_para, plot_path_para, csv_xlxs_root, case_pth = path_params
-    
-    hyper_p, glb_n_task_dict, physical_graph_nx, glb_p_list, _ = workload
-
-    scheduler_args = {
-        "exec_t_comp_ratioB": args.exec_t_comp_ratioB,
-        "barrier_en": not args.barrier_dis, 
-        "forbid_miss": args.forbid_miss,
-        "progress_aware": True if args.test_case in two_stage_case_coll else False,
-        "allow_realloc": args.allow_realloc,
-    }
-    
-    # 计算仿真步长
-    sim_step = elim_nume_error(1e-6 * args.timestepxus)
-    
-    task_spec, rsc_list, msg_dispatcher, \
-        a_data_pipe, w_data_pipe, scheduler_list, trace_path = create_common_scheduler_elements(
-                args, trace_path_para, case_pth, 
-                hyper_p, glb_p_list, scheduler_args, 
-                bin_list if bin_list else [SchedulingTableInt(num_cores, 1, 0, "bin_glb_dynamic")], 
-                path_ctx
-                )
-
-
-    return (task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, 
-            scheduler_list, trace_path, sim_step)
-
-
 def build_simulation_env(args, workload, sim_step):
     """
     构建仿真环境参数，对应 main 中仿真参数设置部分
@@ -286,7 +241,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
     
     elif args.binpack_cfg["algorithm"] == "guided":
         from sched.global_sched_alloc import coleasing_alloc_cluster
-        from sched.pre_alloc_new import ResourceInsufficientError
+        from sched.offline_greedy.pre_alloc import ResourceInsufficientError
 
         if not need_repack:
             # ========== Phase 1: full bin packing ==========
@@ -444,11 +399,10 @@ def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_
             isinstance(binpack_cfg, dict) and binpack_cfg.get('algorithm') == 'scratch'
         ) or (need_repack and repack_mode == 'greedy')
         if needs_legacy_runtime:
-            sched_elements = create_scheduler_elements_with_config(
-                args, path_params, path_ctx, workload, num_cores, init_bin_list
+            sim_ctx, msg_dispatcher, a_data_pipe, w_data_pipe = OfflinePackSimContext.from_workload(
+                glb_p_list, init_bin_list, num_cores, args
             )
-            _, _, msg_dispatcher, a_data_pipe, w_data_pipe, \
-                scheduler_list, _, _ = sched_elements
+            scheduler_list = [sim_ctx]
         else:
             msg_dispatcher = a_data_pipe = w_data_pipe = scheduler_list = None
         return perform_bin_packing(
@@ -495,25 +449,3 @@ def preprocess_args(args):
             args.binpack_cfg["core_size"] = "induced"
         else:
             args.binpack_cfg["core_size"] = "specified"
-
-def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, glb_p_list, scheduler_args, bin_list, path_ctx: PathContext):
-    from task.spec import Spec
-    from model.message.data_pipe import DataPipe, MsgDispatcher
-    from model.resource_agent import Resource_model_int
-    from sched.runtime_legacy.scheduler_agent import Scheduler
-    # ======================== path settings ================
-    trace_path = get_trace_path(args, trace_path_para, case_pth, path_ctx)
-    scheduler_args.update({"trace_path": trace_path})
-    task_spec = Spec(0.1, [1 for _ in glb_p_list]) 
-    exec_para_dict = dict(exec_var_en=args.exec_var_en, exec_var_para=args.exec_var_para, seed=args.seed)
-    rsc_list = [Resource_model_int(size=sched_tab.num_resources, **exec_para_dict) for sched_tab in bin_list]
-    msg_dispatcher = MsgDispatcher(len(bin_list))
-    a_data_pipe = DataPipe("activation", len(bin_list), jitter_sim_para=args.jitter_sim_para, seed=args.seed)
-    w_data_pipe = DataPipe("weight", len(bin_list), jitter_sim_para=args.jitter_sim_para, seed=args.seed)
-    scheduler_list = [Scheduler(bin_list[idx], args.e2e_latency, hyper_p, glb_p_list, 
-                                        res_cfg=rsc_list[idx], **scheduler_args) for idx in range(len(bin_list))]
-    return task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, scheduler_list, trace_path
-
-def get_trace_path(args, trace_path_para, case_pth, path_ctx: PathContext):
-    path_ctx.case = case_pth
-    return path_ctx.get_trace_path()

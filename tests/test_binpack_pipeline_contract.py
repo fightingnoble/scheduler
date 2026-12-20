@@ -248,17 +248,27 @@ def gurobi_preflight():
         )
 
 
-def test_sim_main_has_no_toplevel_runtime_legacy_import():
+def test_sim_main_and_offline_greedy_decoupled_from_scheduler_agent():
     import ast
 
-    tree = ast.parse((REPO_ROOT / "sim_main.py").read_text(encoding="utf-8"))
-    bad = []
-    for node in tree.body:
+    sim_tree = ast.parse((REPO_ROOT / "sim_main.py").read_text(encoding="utf-8"))
+    bad_sim = []
+    for node in ast.walk(sim_tree):
         if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sched.runtime_legacy"):
-            bad.append(node.module)
+            bad_sim.append(node.module)
         elif isinstance(node, ast.Import):
-            bad.extend(a.name for a in node.names if a.name.startswith("sched.runtime_legacy"))
-    assert bad == []
+            bad_sim.extend(a.name for a in node.names if a.name.startswith("sched.runtime_legacy"))
+    assert bad_sim == []
+
+    bad_offline = []
+    for path in (REPO_ROOT / "sched" / "offline_greedy").glob("*.py"):
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.ImportFrom) and "scheduler_agent" in (node.module or ""):
+                bad_offline.append((path.name, node.module))
+            elif isinstance(node, ast.Import):
+                bad_offline.extend((path.name, a.name) for a in node.names if "scheduler_agent" in a.name)
+    assert bad_offline == []
 
 
 @pytest.mark.parametrize(
@@ -278,8 +288,7 @@ def test_init_sched_components_binds_and_forwards_context(
     args = argparse.Namespace(timestepxus=1, binpack_cfg={"algorithm": algorithm, "repack_mode": repack_mode})
     sentinels = {name: object() for name in (
         "path_ctx", "workload", "num_cores", "initial_bin_list",
-        "task_spec", "resource_list", "message_dispatcher", "activation_pipe",
-        "weight_pipe", "scheduler_list", "trace_path",
+        "sim_ctx", "message_dispatcher", "activation_pipe", "weight_pipe",
         "num_periods", "warmup", "quantum_size", "event_range", "event_iter_dict",
         "cfg_params", "scan_group_1", "scan_group_2", "path_params", "bin_format",
         "trace_params", "plot_params", "csv_root", "case_path", "global_processes",
@@ -299,17 +308,13 @@ def test_init_sched_components_binds_and_forwards_context(
     calls = {}
     expected_sim_step = sim_main.elim_nume_error(1e-6 * args.timestepxus)
 
-    def fake_create(*call_args):
+    def fake_from_workload(*call_args):
         calls["create"] = call_args
         return (
-            sentinels["task_spec"],
-            sentinels["resource_list"],
+            sentinels["sim_ctx"],
             sentinels["message_dispatcher"],
             sentinels["activation_pipe"],
             sentinels["weight_pipe"],
-            sentinels["scheduler_list"],
-            sentinels["trace_path"],
-            expected_sim_step,
         )
 
     def fake_build(*call_args):
@@ -326,7 +331,7 @@ def test_init_sched_components_binds_and_forwards_context(
         calls["perform"] = call_args
         return sentinels["result"]
 
-    monkeypatch.setattr(sim_main, "create_scheduler_elements_with_config", fake_create)
+    monkeypatch.setattr(sim_main.OfflinePackSimContext, "from_workload", fake_from_workload)
     monkeypatch.setattr(sim_main, "build_simulation_env", fake_build)
     monkeypatch.setattr(sim_main, "perform_bin_packing", fake_perform)
 
@@ -355,15 +360,13 @@ def test_init_sched_components_binds_and_forwards_context(
 
     if expect_legacy:
         assert calls["create"] == (
-            args,
-            path_params,
-            sentinels["path_ctx"],
-            sentinels["workload"],
-            sentinels["num_cores"],
+            sentinels["global_processes"],
             sentinels["initial_bin_list"],
+            sentinels["num_cores"],
+            args,
         )
         expected_legacy = (
-            sentinels["scheduler_list"],
+            [sentinels["sim_ctx"]],
             sentinels["message_dispatcher"],
             sentinels["activation_pipe"],
             sentinels["weight_pipe"],

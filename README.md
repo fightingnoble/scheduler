@@ -30,9 +30,9 @@ python scripts/repo_check.py links
 | --- | --- | --- |
 | 入口与公共 | `main_approach.py`, `sim_main.py`, `utils.py`, `paths.py`, `global_var.py`, `ref_tdigest.py` | 端到端入口、离线装箱编排、路径与工具、T-Digest 流式直方图 |
 | 事件驱动运行时 | `approach/` | 初始化、调度策略、事件驱动仿真、统计收集、执行后端协议 `exec_backend.py` 与真实硬件适配器 `hw_adapters.py` |
-| 离线时空分配 | `sched/` | 链级松弛分配、Split（`global_sched_alloc.py`）、Repack（`global_sched_repack.py`）、调度表与求解器 |
+| 离线时空分配 | `sched/` | 链级松弛分配、Split（`global_sched_alloc.py`）、离线贪心（`sched/offline_greedy/`）、调度表与求解器 |
 | 旧逐-cycle 运行时 | `sched/runtime_legacy/` | 历史运行时组件；仅 scratch 与非 fixcore 离线装箱路径借用其部分状态与辅助函数 |
-| 任务与硬件模型 | `task/`, `model/`, `mapper/`, `tile_2d_mesh_mapper_fixed.py`, `optimizer/` | DAG 负载建模，以及 NoC、缓冲、内存规划、2D Mesh 与独立概率优化器 |
+| 任务与硬件模型 | `task/`, `model/`, `mapper/`, `tile_2d_mesh_mapper_fixed.py` | DAG 负载建模，以及 NoC、缓冲、内存规划与 2D Mesh（`optimizer/` 已归档至 `old/legacy_fragments/`） |
 | 实验、工具与测试 | `scripts/`, `cfgs/`, `profiling/`, `tests/` | 实验 runner、标准校验 CLI `repo_check.py`、活跃测试与 B10 基线 |
 | 归档与历史 | `old/`, `tests/helpers/` | 已停用旧入口、微碎片（`old/legacy_fragments/`）、调试输出与非自动收集历史测试 |
 

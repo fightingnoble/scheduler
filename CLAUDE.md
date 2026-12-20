@@ -10,7 +10,7 @@
 | 事件驱动仿真、策略与统计 | `approach/` |
 | 执行后端协议与真实硬件适配器 | `approach/exec_backend.py`, `approach/hw_adapters.py` |
 | 接口规范（Spec）与实现方案 | `doc/spec/sim/execution_backend_interface.md`, `doc/dev/execution_backend_plan.md` |
-| 链级松弛与离线分箱（Split / Repack） | `sched/slack_estim.py`, `sched/global_sched_alloc.py`, `sched/global_sched_repack.py`, `sched/scheduling_table.py`, `sched/packing_solver/` |
+| 链级松弛与离线分箱（Split / 离线贪心） | `sched/slack_estim.py`, `sched/global_sched_alloc.py`, `sched/offline_greedy/`, `sched/scheduling_table.py`, `sched/packing_solver/` |
 | 旧逐-cycle 运行时（借用中） | `sched/runtime_legacy/` |
 | DAG 与硬件/映射模型 | `task/`, `model/`, `mapper/`, `tile_2d_mesh_mapper_fixed.py` |
 | 实验脚本与标准工程校验 CLI | `scripts/motiv_exp_runner.py`, `scripts/abla_exp_runner.py`, `scripts/repo_check.py` |
@@ -28,11 +28,11 @@
    - 保持 `tests/test_binpack_pipeline_contract.py` 的 Split/Repack 行为基线断言完整。
 4. **导入约定**：
    - 事件驱动模块统一用包路径 `from approach.approach_* import ...`。
-   - Split/Repack 直接从 `sched.global_sched_alloc` / `sched.global_sched_repack` 导入。
+   - Split 直接从 `sched.global_sched_alloc` 导入；离线贪心（`scratch` 与 `repack_mode="greedy"`）归拢于 `sched.offline_greedy`，经 `OfflinePackSimContext` 与 `Scheduler` 解耦。
    - 旧运行时已收拢为无环链路（`sched_utils` → `state_trans` → `sched_fn` → `scheduler_agent`），纯工具函数已并入 `sched.bin_ops`；旧函数直接从实际定义模块导入，避免借道 `scheduler_agent` 的通配导入。
 5. **策略与 Repack 约束**：
    - 所有策略（含 `glb`）都需要 Step 1 `deduce_cfg2()` 计算单任务 deadline。
-   - Repack 触发条件为 `ratioB != -1 and ratioA != ratioB`；默认 `USE_FIXCORE_REPACK=True` 沿用 Phase 1 空间布局。
+   - Repack 触发条件为 `ratioB != -1 and ratioA != ratioB`；模式由 `BinPackConfig.repack_mode`（`fixcore` | `greedy`，CLI `--repack_mode` 可覆盖）控制，默认 `fixcore`。
    - 写 `policy in ["cyc", "cyc-S"]`，不要写成 `["cyc" or "cyc-S"]`。
 6. **复用工具**：依赖图、未用导入、文档链接和 4 策略 E2E 检查统一使用 `scripts/repo_check.py`。
 

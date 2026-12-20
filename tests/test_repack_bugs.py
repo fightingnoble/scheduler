@@ -16,8 +16,9 @@ def modules():
     )}
     with patch.dict(sys.modules, stubs):
         import sim_main
-        from sched import bin_ops, pre_alloc_new
-        yield SimpleNamespace(sim=sim_main, bins=bin_ops, alloc=pre_alloc_new)
+        from sched import bin_ops
+        from sched.offline_greedy import pre_alloc
+        yield SimpleNamespace(sim=sim_main, bins=bin_ops, alloc=pre_alloc)
 
 
 def _try_allocate(alloc, remaining):
@@ -127,3 +128,21 @@ def test_a4_no_commit_for_empty_or_zero_allocation(modules):
 def test_a6_slack_uses_quantized_window(modules):
     _, estimate = _try_allocate(modules.alloc, iter(()))
     assert estimate.call_args.args[0] == (9 - 5) * 0.125
+
+
+def test_offline_pack_sim_context_replaces_scheduler(modules):
+    from sched.offline_greedy import OfflinePackSimContext
+
+    args = SimpleNamespace(exec_var_en=False, exec_var_para=None, seed=0,
+                           forbid_miss=False, jitter_sim_para=None)
+    ctx, dispatcher, a_pipe, w_pipe = OfflinePackSimContext.from_workload([], [], 4, args)
+    assert len(ctx.get_queues()) == 10
+    assert len(ctx.get_state()) == 5
+    assert ctx.get_buffer() is ctx.buffer
+    assert ctx.get_ctx_lat() > 0
+    assert dispatcher.num_processes == 1 and a_pipe is not None and w_pipe is not None
+    assert ctx.new_ready_flg is False and ctx.new_drop_flg is False
+    ctx.res_cfg.allocate(1, 2)
+    ctx.position_dict[1] = ([0], [2], True)
+    ctx.res_release(1)
+    assert 1 not in ctx.position_dict and ctx.res_cfg.available_rsc == 4

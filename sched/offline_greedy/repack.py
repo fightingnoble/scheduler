@@ -20,7 +20,7 @@ from model.message.data_pipe import DataPipe, MsgDispatcher, message_trigger_eve
 
 from sched.runtime_legacy.state_trans import check_complete, check_miss, pendingToReady
 from sched.runtime_legacy.sched_utils import data_pipe_read
-from sched.pre_alloc_new import glb_alloc_new2
+from sched.offline_greedy.pre_alloc import glb_alloc_new2
 from sched.bin_ops import new_bin, get_initlist_and_biniter
 
 from sched.binpack_config import BinPackConfig
@@ -66,7 +66,7 @@ def push_task_into_bins_new(
 
     glb_name_p_dict = {p.task.name:p for p in glb_p_list}
 
-    sched = scheduler_list[0]
+    sched = scheduler_list[0] if isinstance(scheduler_list, (list, tuple)) else scheduler_list
     inactive_list:List[ProcessInt] = sched.inactive_list
     for _p in glb_p_list:
         if _p not in inactive_list:

@@ -33,7 +33,7 @@ DEFAULT_DOCS = (
 )
 KEY_MODULES = (
     "sched/global_sched_alloc.py",
-    "sched/global_sched_repack.py",
+    "sched/offline_greedy/repack.py",
     "sched/bin_list_utils.py",
     "sim_main.py",
     "approach/approach_def.py",
