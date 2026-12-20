@@ -376,7 +376,14 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
             warmup=True, drain=True,
             )
         max_core_num = sum(b.num_resources for b in bin_list)
-        repack_success = True  # scratch algorithm always succeeds (no repack mode)
+        expected_pids = {p.pid for p in glb_p_list}
+        placed_pids = {pid for b in bin_list for pid in b.index_occupy_by_id()}
+        missing = expected_pids - placed_pids
+        repack_success = not missing
+        if missing:
+            print(f"[SCRATCH DIAGNOSTIC] FAILED - placed "
+                  f"{len(expected_pids) - len(missing)}/{len(expected_pids)} target tasks. "
+                  f"Missing PIDs (first 10): {sorted(missing)[:10]}")
     
     elif args.binpack_cfg["algorithm"] == "guided":
         from sched.global_sched_alloc import coleasing_alloc_cluster
@@ -431,6 +438,10 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                 sys.stderr.flush()
 
                 try:
+                    # 空映射无法用于 pre_defined 查表，先回退，避免清空原布局。
+                    if glb_p_list and not phase1_pids:
+                        raise RuntimeError("Phase 1 has no placed PIDs for the expected tasks")
+
                     # 获取 Phase 1 的 bin 分配
                     pid2_bin_id = extract_pid2_bin_id(bin_list)
                     max_core_num = sum(b.num_resources for b in bin_list)
@@ -463,6 +474,8 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                     repack_pids = set()
                     for _b in bin_list:
                         repack_pids.update(_b.index_occupy_by_id().keys())
+                    if glb_p_list and not repack_pids:
+                        raise RuntimeError("Repack has no placed PIDs for the expected tasks")
                     missing = phase1_pids - repack_pids
                     if missing:
                         # === DIAGNOSTIC: Detailed missing task info ===

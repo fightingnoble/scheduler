@@ -191,10 +191,9 @@ def manual_defined_reservation(bin_list, glb_p_list, total_cores, _new_bin):
                 size_l.append(_p.task.pre_assigned_resource.main_size)
             name_l.append(_p.task.name)
 
-    iter_next_bin_obj = bin_iter_uniform_dist(_new_bin, total_cores, size_l, name_l)
-    bin_list.extend(list(iter_next_bin_obj)) 
+    bin_list.extend(list(bin_iter_uniform_dist(_new_bin, total_cores, size_l, name_l)))
     bin_name_list = [bin.name for bin in bin_list]
-    return iter_next_bin_obj,bin_name_list
+    return iter(()), bin_name_list
 
 def all_isolation(bin_list, glb_p_list, name_list, _new_bin):
     # if "_".join(_p.task.name.split('_')[0:-2]) in name_list add a new bin
@@ -208,15 +207,13 @@ def all_isolation(bin_list, glb_p_list, name_list, _new_bin):
         elif "_".join(split_l[0:-2]) in name_list[1] and split_l[-1] == '0':
             size_l.append(_p.task.pre_assigned_resource.main_size + _p.task.pre_assigned_resource.RDA_size)
             name_l.append(_p.task.name)            
-    iter_next_bin_obj = bin_iter_list(_new_bin, size_l, name_l)
-    bin_list.extend(list(iter_next_bin_obj))
+    bin_list.extend(list(bin_iter_list(_new_bin, size_l, name_l)))
     bin_name_list = [bin.name for bin in bin_list]
-    return iter_next_bin_obj,bin_name_list
+    return iter(()), bin_name_list
 
 def static_1_bin(bin_list, glb_p_list, total_cores, _new_bin):
     size_l = [total_cores]
     name_l = ["bin"]
-    iter_next_bin_obj = bin_iter_list(_new_bin, size_l, name_l)
-    bin_list.extend(list(iter_next_bin_obj)) 
+    bin_list.extend(list(bin_iter_list(_new_bin, size_l, name_l)))
     bin_name_list = [bin.name for bin in bin_list]
-    return iter_next_bin_obj,bin_name_list
+    return iter(()), bin_name_list

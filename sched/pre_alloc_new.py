@@ -4,7 +4,6 @@ from typing import List, Dict, Iterator, Callable
 from collections import OrderedDict
 import math
 import numpy as np
-import warnings
 
 from global_var import *
 from task.task_agent import ProcessInt
@@ -175,7 +174,7 @@ def allocate_rsc_4_process_new2(
     if time_slot_s >= time_slot_e:
         return False
     expected_slot_num = time_slot_e - time_slot_s
-    slack = n_slot * (timestep-1)
+    slack = (time_slot_e - time_slot_s) * timestep
     constr = TaskConstraints(
         parallel_mode=_p.task.parallel_mode,
         core_min=_p.task.core_min_compile,
@@ -235,12 +234,10 @@ def allocate_rsc_4_process_new2(
             bin_id = -1
 
     if not state:
-        try:
-            bin = next(iter_next_bin_obj)
-            bin_id = bin.id
-        except StopIteration:
-            warnings.warn("No more bin can be created")
-
+        bin = next(iter_next_bin_obj, None)
+        if bin is None:
+            return False
+        bin_id = bin.id
 
     if state:
         alloc_slot_s, alloc_size, allo_slot, total_alloc_unit, total_FLOPS_alloc = succ_info
@@ -390,6 +387,9 @@ def check_and_preemt_alloc(_p:ProcessInt, n_slot:int, bin:SchedulingTableInt,
     
     if mode not in ["non-block", "block"]:
         raise ValueError(f"Invalid mode: {mode}. Must be 'non-block' or 'block'")
+    # block_insert divides by the requested core count when preemption is enabled.
+    if req_rsc_size <= 0:
+        return False, (None, None, None, 0, 0)
     # -----------------------
 
     rsc_avl = bin.idx_free_by_slot(time_slot_s, time_slot_e, key=_p.pid)
@@ -505,7 +505,11 @@ def check_and_preemt_alloc(_p:ProcessInt, n_slot:int, bin:SchedulingTableInt,
         alloc_size = [alloc_size[i] for i in idx]
         alloc_len = [alloc_len[i] for i in idx]
 
-    if policy != 'N/A':
+    if policy != 'N/A' and alloc_s:
+        total_alloc_unit = np.sum(np.array(alloc_size) * np.array(alloc_len))
+        if total_alloc_unit <= 0:
+            return False, (None, None, None, 0, 0)
+
         # set scheduling table
         bin.allocate(_p.pid, alloc_s, alloc_size, alloc_len, verbose=DEBUG)
                 
@@ -523,7 +527,6 @@ def check_and_preemt_alloc(_p:ProcessInt, n_slot:int, bin:SchedulingTableInt,
         #         bin.flops_list.append((size, _p.pid, chunk_flops))
         #         if rem_flops < 0:
         #             break
-        total_alloc_unit = np.sum(np.array(alloc_size) * np.array(alloc_len))
         total_FLOPS_alloc = total_alloc_unit * timestep * FLOPS_PER_CORE
         print(f"task {_p.task.id}:{_p.task.name}({_p.pid}) is allocated successfully in the bin {bin.id} (policy: {policy})")
         if bin.locker == _p.pid:
