@@ -4,12 +4,8 @@ from task.task_cfg import gen_workloads
 from task.task_cfg import affinity_cfg
 from sched.global_sched_repack import push_task_into_bins_new
 from task.task_agent import TaskInt
-from task.spec import Spec
-from model.message.msg_dispatcher import MsgDispatcher
-from model.message.data_pipe import DataPipe
 from sched.scheduling_table import SchedulingTableInt
 from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
-from model.resource_agent import Resource_model_int
 from utils import build_path_old, get_case_path_str
 from global_var import *
 from utils import core_distr, vectorized_core_allocation
@@ -593,6 +589,9 @@ def preprocess_args(args):
             args.binpack_cfg["core_size"] = "specified"
 
 def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, glb_p_list, scheduler_args, bin_list, path_ctx: PathContext):
+    from task.spec import Spec
+    from model.message.data_pipe import DataPipe, MsgDispatcher
+    from model.resource_agent import Resource_model_int
     from sched.runtime_legacy.scheduler_agent import Scheduler
     # ======================== path settings ================
     trace_path = get_trace_path(args, trace_path_para, case_pth, path_ctx)

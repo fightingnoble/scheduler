@@ -1,11 +1,5 @@
 from __future__ import annotations
 import typing
-if typing.TYPE_CHECKING:
-    from task.task_agent import ProcessInt
-    from model.task_queue_agent import TaskQueue 
-    from model.resource_agent import Resource_model_int
-    from sched.scheduling_table import SchedulingTableInt
-
 from global_var import *
 from typing import Dict, List, Tuple, Union, Any, OrderedDict
 from model.event_gen.e2e_latency import exp_jitter
@@ -128,8 +122,8 @@ class Resource_model_int(object):
         col += [0] * (self.size - len(col))
         return col
 
-    def updateRunningQueue(res_cfg:Resource_model_int, timestep, running_queue:TaskQueue, update_budget=False, bin_id=None, 
-                           mode="verify", skiped_tasks:List[ProcessInt]=[]):
+    def updateRunningQueue(res_cfg:Resource_model_int, timestep, running_queue:Any, update_budget=False, bin_id=None, 
+                           mode="verify", skiped_tasks:List[Any]=[]):
         """
         verify: True:
                     running queue is assumed to have same task id as the res_cfg.rsc_map, we use res_cfg.rsc_map to update 
@@ -143,7 +137,7 @@ class Resource_model_int(object):
         for pid in res_cfg.rsc_map.keys():
             if mode!="verify" and pid not in _p_dict.keys():
                 continue
-            _p:ProcessInt = _p_dict[pid]
+            _p:Any = _p_dict[pid]
             if _p in skiped_tasks:
                 continue
             ops = res_cfg.rsc_map[_p.pid]*timestep*FLOPS_PER_CORE
@@ -210,7 +204,7 @@ class Resource_model_int(object):
                 budget_recoder[pid] = [cfg_slot_s, next_cfg[pid], cfg_slot_num, True]
 
                 
-    def action_at_end_cfg(curr_cfg:Resource_model_int, timestep, _SchedTab:SchedulingTableInt, tab_temp_size, tab_pointer, hyper_p_n):
+    def action_at_end_cfg(curr_cfg:Resource_model_int, timestep, _SchedTab:Any, tab_temp_size, tab_pointer, hyper_p_n):
         """update the configuration at the end of a configuration chunk
 
         Args:

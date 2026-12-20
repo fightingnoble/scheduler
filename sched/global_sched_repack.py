@@ -8,18 +8,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from task.task_agent import ProcessInt
-    from typing import List, Dict
-    from sched.runtime_legacy.scheduler_agent import Scheduler
+    from typing import Any, List, Dict
     from sched.scheduling_table import SchedulingTableInt
 
 from global_var import *
 from model.resource_agent import Resource_model_int
 from model.task_queue_agent import TaskQueue 
 from model.buffer import Buffer
-from model.message.msg_dispatcher import MsgDispatcher
-from model.message.message_handler import message_trigger_event_new
 from model.streaming_processing.wartermark_strategy import WatermarkStrategy
-from model.message.data_pipe import DataPipe
+from model.message.data_pipe import DataPipe, MsgDispatcher, message_trigger_event_new
 
 from sched.runtime_legacy.state_trans import check_complete, check_miss, pendingToReady
 from sched.runtime_legacy.sched_utils import data_pipe_read
@@ -38,7 +35,7 @@ def push_task_into_bins_new(
         total_cores:int, quantum_check_en, quantumSize, 
         timestep, hyper_p, quantile,
 
-        scheduler_list: List[Scheduler],
+        scheduler_list: List[Any],
         msg_dispatcher:MsgDispatcher=None, # msg_pipe:Message=Message(),
         a_data_pipe:DataPipe=None,
         w_data_pipe:DataPipe=None, 
@@ -144,7 +141,7 @@ def push_task_into_bins_new(
     return bin_list
 
 def push_step_new(
-        sched: Scheduler, msg_dispatcher: MsgDispatcher,
+        sched: Any, msg_dispatcher: MsgDispatcher,
         a_data_pipe: DataPipe, w_data_pipe: DataPipe,
         n_slot: int, timestep: float, 
         event_range: float, sim_slot_num: int, curr_t: float,

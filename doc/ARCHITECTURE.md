@@ -66,8 +66,8 @@ flowchart LR
 其余可复用底层资产：
 
 - `mapper/mem_planner.py`：已修复 `MemMap.alloc()` 中间切分顺序、`release()` 尾部左合并与 `best_fit`/`worst_fit` 过滤索引错位，可用于离线字节级片上存储评估。
-- `model/message/`（`data_pipe.py`、`msg_dispatcher.py`、`message_handler.py`、`Context_message.py`、`message_pipe.py`）：保留在途数据、控制分发与因果 Trace 参考。
-- `model/performance.py`、`model/resource_agent.py`、`model/barrier_agent.py`、`model/event_gen/e2e_latency.py`：保留 M/M/1 访存延迟、逐时间步推进、阻塞倒计时与随机扰动模型。
+- `model/message/`（`data_pipe.py` 已合并 `MsgDispatcher` 与触发处理、`Context_message.py`）：保留在途数据、控制分发与因果 Trace 参考；0 引用的 `message_pipe.py` 已归档至 `old/legacy_fragments/`。
+- `model/performance.py`、`model/resource_agent.py`、`model/event_gen/e2e_latency.py`：保留 M/M/1 访存延迟、逐时间步推进与随机扰动模型（旧 `Barrier` 已并入 `sched/runtime_legacy/scheduler_agent.py`）。
 - `optimizer/`：独立的 Pyro 概率规划原型，训练目标尚未闭合。
 - `sched/runtime_legacy/`：仍为 scratch 与非 fixcore 离线装箱提供 `Scheduler`、`check_complete`、`check_miss`、`pendingToReady`、`data_pipe_read`、`release_rsc`、`get_target_bin_id`、`get_rsc_2b_released`。
 

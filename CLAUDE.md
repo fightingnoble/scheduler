@@ -29,7 +29,7 @@
 4. **导入约定**：
    - 事件驱动模块统一用包路径 `from approach.approach_* import ...`。
    - Split/Repack 直接从 `sched.global_sched_alloc` / `sched.global_sched_repack` 导入。
-   - 旧运行时函数直接从实际定义模块（`sched.runtime_legacy.state_trans`、`sched_utils`、`monitor_agent`）导入，避免借道 `scheduler_agent` 的通配导入。
+   - 旧运行时已收拢为无环链路（`sched_utils` → `state_trans` → `sched_fn` → `scheduler_agent`），纯工具函数已并入 `sched.bin_ops`；旧函数直接从实际定义模块导入，避免借道 `scheduler_agent` 的通配导入。
 5. **策略与 Repack 约束**：
    - 所有策略（含 `glb`）都需要 Step 1 `deduce_cfg2()` 计算单任务 deadline。
    - Repack 触发条件为 `ratioB != -1 and ratioA != ratioB`；默认 `USE_FIXCORE_REPACK=True` 沿用 Phase 1 空间布局。

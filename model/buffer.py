@@ -7,9 +7,6 @@ from __future__ import annotations
 import collections
 import typing
 import copy
-if typing.TYPE_CHECKING:
-    from model.message.Context_message import ContextMsg
-    from task.task_agent import ProcessBase
 
 class Data(object):
     def __init__(self, pid:int, size:int, data_id:typing.Tuple, data_type:str, 
@@ -25,7 +22,7 @@ class Data(object):
         self.processed_done_time = processed_done_time
         self.event_time = event_time
         self.life_time = life_time
-        self.ctx:ContextMsg = None
+        self.ctx:typing.Any = None
         self.ref_pid = []
         self.period = period
     
@@ -222,7 +219,7 @@ class EventCache(object):
         self.sort_fn = lambda x: x.ctx.get_timestamp()
         self.type = type
     
-    def new_process(self, _p:ProcessBase):
+    def new_process(self, _p:typing.Any):
         if self.type == "data":
             self.buffer[_p.pid] = copy.deepcopy(_p.pred_data)
         elif self.type == "ctrl":
@@ -264,7 +261,7 @@ class TriggerCache(EventCache):
         super().__init__(capacity, type)
         self.sensor_cache = {}
     
-    def new_process(self, _p:ProcessBase):
+    def new_process(self, _p:typing.Any):
         super().new_process(_p)
         self.sensor_cache[_p.pid] = []
     

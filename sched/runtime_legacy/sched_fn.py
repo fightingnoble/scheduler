@@ -1,13 +1,9 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from sched.runtime_legacy.scheduler_agent import Scheduler
-    
 import numpy as np
 import math, warnings
 from collections import OrderedDict
 from copy import deepcopy
-from typing import List
+from typing import Any, List
 from queue import Queue
 from global_var import *
 from utils import core_distr
@@ -16,20 +12,17 @@ from functools import reduce
 from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer, Data
 from model.resource_agent import Resource_model_int
-from model.message.msg_dispatcher import MsgDispatcher
-from model.message.data_pipe import DataPipe
+from model.message.data_pipe import DataPipe, MsgDispatcher
 from model.streaming_processing.wartermark_strategy import WatermarkStrategy
 from model.performance import slack_comp
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt, process_tab_event, parse_event_msg
-from sched.runtime_legacy.monitor_agent import Monitor
+from sched.scheduling_table import SchedulingTableInt
 from sched.runtime_legacy.sched_utils import *
 from sched.runtime_legacy.state_trans import *
-from sched.runtime_legacy.placement import update_phy_posi
 
 
-def scheduler_step(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
+def scheduler_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
                     n_slot, timestep, 
                     event_range, sim_slot_num, curr_t, 
                     glb_name_p_dict, res_cfg, msg_queue, a_msg_queue, sensor_msg_queue, 
@@ -501,7 +494,7 @@ def check_prempt(res_cfg, running_queue, quantumSize, quantum_check_en=False, pr
         curr_aval_rsc = aval_rsc
     return preemptable_list,curr_aval_rsc
 
-def scheduler_step_cyclic(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
+def scheduler_step_cyclic(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
                     n_slot, timestep, 
                     event_range, sim_slot_num, curr_t, 
                     glb_name_p_dict, res_cfg, msg_queue, a_msg_queue, sensor_msg_queue, 
@@ -718,7 +711,7 @@ def scheduler_step_cyclic(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_
             if np.logical_xor(curr_cfg_ref != next_cfg, curr_cfg.slot_s == n_slot+1 or curr_cfg.slot_e == n_slot):
                 print("ERROR: cfg not match")
 
-def scheduler_step_fifo(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
+def scheduler_step_fifo(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
                     n_slot, timestep, 
                     event_range, sim_slot_num, curr_t, 
                     glb_name_p_dict, res_cfg, msg_queue, a_msg_queue, sensor_msg_queue, 
@@ -1162,7 +1155,7 @@ def scheduler_step_fifo(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pi
             if np.logical_xor(curr_cfg_ref != next_cfg, curr_cfg.slot_s == n_slot+1 or curr_cfg.slot_e == n_slot):
                 print("ERROR: cfg not match")
 
-def scheduler_step_pglb(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
+def scheduler_step_pglb(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
                            n_slot:int, timestep:float, 
                            event_range:float, sim_slot_num:int, curr_t:float, 
                            glb_name_p_dict, res_cfg:Resource_model_int, msg_queue:Queue, a_msg_queue, sensor_msg_queue, 
@@ -1386,7 +1379,7 @@ def scheduler_step_pglb(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pi
     else:
         monitor.add_a_placehold_record()
 
-def glb_dynamic_sched_step(sched:Scheduler, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
+def glb_dynamic_sched_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 
                            n_slot:int, timestep:float, 
                            event_range:float, sim_slot_num:int, curr_t:float, 
                            glb_name_p_dict, res_cfg:Resource_model_int, msg_queue:Queue, 

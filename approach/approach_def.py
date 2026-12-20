@@ -1,13 +1,9 @@
 from __future__ import annotations
-import typing 
-if typing.TYPE_CHECKING:
-    from .approach_collector import StatisticsCollector
-
 import networkx as nx
 from itertools import chain
 from queue import Queue
 from collections import OrderedDict
-from typing import Callable, Set, List, Optional
+from typing import Any, Callable, Set, List, Optional
 from utils import elim_nume_error
 
 import numpy as np
@@ -332,7 +328,7 @@ class GlobalEvent_t:
 
 class BaseProcessor:
     def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set=None, 
-        stats_collector:StatisticsCollector=None
+        stats_collector:Any=None
     ):
         # 统一的基础属性
         self.id = id
@@ -352,7 +348,7 @@ class BaseProcessor:
         if stats_collector:
             # init partition stats
             stats_collector.init_partition_stats(f"{id}", cap, base_pwr)
-        self.stats_collector:StatisticsCollector = stats_collector
+        self.stats_collector:Any = stats_collector
 
     def update_static_schedule_for_hyperperiod(self, hp_idx: int, T_hp: float):
         """

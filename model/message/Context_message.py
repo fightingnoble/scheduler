@@ -1,6 +1,5 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING
-from typing import List, Dict, Callable
+from typing import Any, List, Dict, Callable
 import networkx as nx
 from functools import reduce
 import re
@@ -12,10 +11,6 @@ import pandas as pd
 import copy
 import os 
 
-
-if TYPE_CHECKING:
-    from model.buffer import Data, Buffer
-    from task.task_agent import ProcessInt
 
 # Context is a data structure used to record the 
 # processing history (by each process or node) and 
@@ -122,7 +117,7 @@ class ContextMsg(object):
             for attr_n in self.cached_list:
                 self.msg_context[attr_n] = matched_pair[idx].ctx.getattr(attr_n)
     
-    def cache_trigger(self, process:ProcessInt, pred_ctrl:Dict[int, Dict]=None) -> None:
+    def cache_trigger(self, process:Any, pred_ctrl:Dict[int, Dict]=None) -> None:
         trigger_dict = process.get_trigger_ctx(pred_ctrl)
         assert len(trigger_dict) <= 1
         self.msg_context["trigger"].update(trigger_dict)
@@ -138,7 +133,7 @@ class ContextMsg(object):
         else:
             raise ValueError("Multiple trigger events are not supported yet.")
         
-    def cache_weight(self, process:ProcessInt, buffer:Buffer) -> None:
+    def cache_weight(self, process:Any, buffer:Any) -> None:
         tgt_buffer = buffer.buffer_mux("weight")
         data=tgt_buffer[process.pid][0]
         self.msg_context["weight"].update(data.serialize())
@@ -149,7 +144,7 @@ class ContextMsg(object):
     def cache_data_info(self, data:Data):
         self.msg_context["data_info"] = data.serialize()
     
-    def cache_processing(self, process: ProcessInt) -> None:
+    def cache_processing(self, process: Any) -> None:
         precess_info = {
             "start_time": process.start_time,
             "downstream_node": process.get_downstream_ctx(),
@@ -180,7 +175,7 @@ class ContextMsg(object):
         return self.msg_context
     
     @staticmethod
-    def create_p_ctx(process:ProcessInt) -> ContextMsg:
+    def create_p_ctx(process:Any) -> ContextMsg:
         ctx = ContextMsg()
         msg_context = {
             "process_info": {

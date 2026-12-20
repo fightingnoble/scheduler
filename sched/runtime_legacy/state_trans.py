@@ -1,25 +1,22 @@
 from __future__ import annotations
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from sched.runtime_legacy.scheduler_agent import Scheduler
-    
 import numpy as np
 import warnings
-from typing import Dict, List, Tuple
+from typing import Any, Dict, List, Tuple
 from global_var import *
 from collections import defaultdict
 
 from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer, Data
 from model.task_queue_agent import TaskQueue 
-from model.message.msg_dispatcher import MsgDispatcher
+from model.message.data_pipe import MsgDispatcher
 from model.message.Context_message import ContextMsg
 from model.message.data_pipe import DataPipe
 from model.streaming_processing.wartermark_strategy import WatermarkStrategy
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt, init_event
-from sched.runtime_legacy.monitor_agent import get_rsc_2b_released
+from sched.scheduling_table import SchedulingTableInt
+from sched.runtime_legacy.sched_utils import init_event
+from sched.bin_ops import get_rsc_2b_released
 
 
 
@@ -45,7 +42,7 @@ def throttleToReady(sched, curr_t, budget_recoder, ready_queue, throttle_list, b
         print("		TASK {:d}:{:s}({:d}) THROTTLE -> READY!!".format(_p.task.id, _p.task.name, _p.pid))
     return bin_event_flg
 
-def check_miss(sched:Scheduler, budget_recoder, timestep, 
+def check_miss(sched:Any, budget_recoder, timestep, 
                msg_dispatcher:MsgDispatcher,#msg_pipe:Message,
                a_data_pipe:DataPipe,
                curr_t, res_cfg, wait_queue, ready_queue,
@@ -126,7 +123,7 @@ def check_miss(sched:Scheduler, budget_recoder, timestep,
     miss_list.clear()
     return bin_event_flg
 
-def check_throttle(sched:Scheduler,
+def check_throttle(sched:Any,
                    budget_recoder, curr_t, res_cfg, wait_queue, ready_queue,
                    running_queue, miss_list, throttle_list, active_list, inactive_list,
                    bin_event_flg: bool = False,
@@ -161,7 +158,7 @@ def check_throttle(sched:Scheduler,
             raise ValueError("Task is not in the running queue or ready queue")
     return bin_event_flg
 
-def check_complete(sched:Scheduler, budget_recoder, timestep, 
+def check_complete(sched:Any, budget_recoder, timestep, 
                    msg_dispatcher:MsgDispatcher,#msg_pipe:Message,
                    a_data_pipe:DataPipe,
                    curr_t, res_cfg, 

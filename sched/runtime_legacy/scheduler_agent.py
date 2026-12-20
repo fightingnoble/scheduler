@@ -8,13 +8,11 @@ from model.resource_agent import Resource_model_int
 from model.event_gen.e2e_latency import jitter_gen_biside
 from model.task_queue_agent import TaskQueue 
 from model.lru import LRUCache
-from model.barrier_agent import Barrier
-from model.message.msg_dispatcher import MsgDispatcher
-from model.message.data_pipe import DataPipe
+from model.message.data_pipe import DataPipe, MsgDispatcher
 
 from task.task_agent import ProcessInt
 from sched.scheduling_table import SchedulingTableInt
-from sched.runtime_legacy.monitor_agent import Monitor
+from sched.runtime_legacy.sched_utils import Monitor
 from sched.runtime_legacy.sched_fn import *
 from collections import defaultdict
 
@@ -442,6 +440,29 @@ def handle_taskqueue(sched:Scheduler, curr_t, res_cfg, ready_queue, running_queu
 
 if __name__ == "__main__":
     pass
-    
 
+
+# =============== Barrier (from model/barrier_agent.py) ===============
+
+# simulate a barrier 
+# the barrier resets after a certain time
+class Barrier(object):
+    def __init__(self, reset_time):
+        self.number_of_asserts = 0
+        self.assert_barrier(reset_time)
+        self.cumulative_time = 0
+        self.number_of_asserts = 0
     
+    def update(self, delta_time):
+        self.reset_timer -= delta_time
+        if self.reset_timer < 0:
+            self.reset_timer = 0
+        return self.reset_timer > 0
+        
+    def assert_barrier(self, reset_time):
+        self.reset_time = reset_time
+        self.reset_timer = reset_time
+        self.number_of_asserts += 1
+    
+    def state(self):
+        return self.reset_timer > 0
