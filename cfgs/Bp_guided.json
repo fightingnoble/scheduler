@@ -9,5 +9,6 @@
     "preempt_en": false,
     "partial_alloc_en": false,
     "quantum_check_en": false,
-    "core_size": "induced"
+    "core_size": "induced",
+    "repack_mode": "fixcore"
 }

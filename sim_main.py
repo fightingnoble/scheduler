@@ -12,15 +12,6 @@ from utils import core_distr, vectorized_core_allocation
 from paths import PathContext
 import numpy as np
 
-# ============================================================================
-# Global switch for Fixcore Repack mode
-# When True: bypass greedy bin-packing in repack, keep Phase 1 layout,
-#            ERT/DDL are already updated by deduce_cfg2 with fix_core_map
-# When False: use original greedy bin-packing (push_task_into_bins_new)
-# ============================================================================
-USE_FIXCORE_REPACK = True
-
-
 def generate_bin_paths(path_para_dict, path_ctx: PathContext, num_cores, check_hints, extra_suffix=""):
     """
     统一的二进制路径生成函数，处理所有算法分支中的重复路径生成代码
@@ -35,40 +26,10 @@ def generate_bin_paths(path_para_dict, path_ctx: PathContext, num_cores, check_h
     Returns:
         tuple: (bin_list_save_path, routing_table_save_path)
     """
-    # 使用旧方法生成路径（需要将 extra_suffix 也加入旧格式参数）
-    old_fmt_params = {**path_para_dict, "num_cores": num_cores}
-    if extra_suffix:
-        old_fmt_params["i_file_suffix"] = f"{old_fmt_params.get('i_file_suffix', '')}{extra_suffix}"
-        old_fmt_params["file_suffix"] = f"{old_fmt_params.get('file_suffix', '')}{extra_suffix}"
-    old_bin_list_save_path = bin_save_fmt.format(**old_fmt_params)
-    old_routing_table_save_path = routing_table_save_fmt.format(**old_fmt_params)
-
-    # 使用新方法生成路径：直接改 PathContext
     if extra_suffix:
         path_ctx.file_suffix = f"{path_ctx.file_suffix}{extra_suffix}"
         path_ctx.i_file_suffix = f"{path_ctx.i_file_suffix}{extra_suffix}"
-    new_bin_list_save_path = path_ctx.get_bin_list_path()
-    new_routing_table_save_path = path_ctx.get_routing_table_path()
-    
-    # 比较路径
-    compare_paths(old_bin_list_save_path, new_bin_list_save_path, f"bin_list_save_path ({check_hints})")
-    compare_paths(old_routing_table_save_path, new_routing_table_save_path, f"routing_table_save_path ({check_hints})")
-    
-    # 返回新路径
-    return new_bin_list_save_path, new_routing_table_save_path
-
-
-def compare_paths(old_path, new_path, path_type=""):
-    """
-    比较新旧路径，如果不一致则报错
-    """
-    if old_path != new_path:
-        print(f"❌ 路径不匹配 ({path_type}):")
-        print(f"   旧路径: {old_path}")
-        print(f"   新路径: {new_path}")
-        raise AssertionError(f"路径不匹配: {path_type}")
-    else:
-        print(f"✅ 路径匹配 ({path_type}): {old_path}")
+    return path_ctx.get_bin_list_path(), path_ctx.get_routing_table_path()
 
 
 
@@ -102,22 +63,9 @@ def apply_forced_num_cores(bin_list, estimated_num_cores, target):
 
 def render_bin_pack_plots(args, bin_list, glb_p_list, sim_step, hyper_p, num_periods, plot_path_para, path_ctx: PathContext):
     pid2name = {_p.pid: _p.task.name for _p in glb_p_list}
-    num_cores = sum(b.num_resources for b in bin_list)
-
-    # 旧法
-    plot_path_para = dict(plot_path_para)
-    plot_path_para.update({"num_cores": num_cores})
-    old_plot_path_cyclic = plt_fn_wo_seed_fmt.format(**plot_path_para, **{"case": "new_task_bin_pack", "plt_size": "cyclic"})
-    old_plot_path_full   = plt_fn_wo_seed_fmt.format(**plot_path_para, **{"case": "new_task_bin_pack", "plt_size": "full"})
-
-    # PathContext
     path_ctx.case = "new_task_bin_pack"
     new_plot_path_cyclic = path_ctx.get_plot_path("cyclic")
     new_plot_path_full   = path_ctx.get_plot_path("full")
-
-    # 比较路径
-    compare_paths(old_plot_path_cyclic, new_plot_path_cyclic, "plot_path (cyclic)")
-    compare_paths(old_plot_path_full,   new_plot_path_full,   "plot_path (full)")
 
     # f"{plot_root}/new_task_bin_pack_cyclic_{num_cores}{args.file_suffix}.pdf"
     get_task_layout_compact(
@@ -135,23 +83,6 @@ def render_bin_pack_plots(args, bin_list, glb_p_list, sim_step, hyper_p, num_per
         save_path=new_plot_path_full
     )
 
-def render_runtime_full_plot(args, actual_sched_record, glb_p_list, sim_step, hyper_p, num_periods, case_pth, plot_path_para, path_ctx: PathContext):
-    pid2name = {_p.pid: _p.task.name for _p in glb_p_list}
-    if not args.jitter_sim_en:
-        old_plot_path = plt_fn_wo_seed_fmt.format(**plot_path_para, **{"case": case_pth, "plt_size": "full"})
-    else:
-        old_plot_path = plt_fn_w_seed_fmt.format(**plot_path_para, **{"case": case_pth, "plt_size": "full"})
-
-    path_ctx.case = case_pth
-    new_plot_path = path_ctx.get_plot_path("full", with_seed=args.jitter_sim_en)
-    compare_paths(old_plot_path, new_plot_path, f"plot_path ({case_pth})")
-
-    get_task_layout_compact1bin(
-        actual_sched_record, pid2name, save=True, time_step=sim_step,
-        hyper_p=hyper_p, n_p=num_periods, warmup=True, drain=True, plot_legend=False,
-        format=args.plt_fmt, txt_size=40, tick_dens=4, plot_start=0,
-        save_path=new_plot_path
-    )
 
 
 
@@ -188,11 +119,7 @@ def build_paths_and_ctx(args):
         jitter=args.jitter_sim_en
     )
     
-    # 使用新方法生成 CSV 路径并比较
-    old_csv_root = csv_xlxs_root
-    new_csv_root = path_ctx.csv_root
-    compare_paths(old_csv_root, new_csv_root, "csv_root")
-    csv_xlxs_root = new_csv_root
+    csv_xlxs_root = path_ctx.csv_root
 
     path_params = (cfg_para_dict, para_scan_group1, para_scan_group2, path_para_dict,
                    bin_path_format, trace_path_para, plot_path_para, csv_xlxs_root, case_pth)
@@ -220,29 +147,6 @@ def build_workload_and_criticality(args, fix_core_map: Dict[str, int] = None, sc
 
     return hyper_p, glb_n_task_dict, physical_graph_nx, glb_p_list, rsc_map_w
 
-
-def determine_resource_config(args, path_params, path_ctx, need_repack, bin_list):
-    """兼容旧调用，返回核心数和分箱列表。新调用请使用 setup_benchmark。"""
-    import warnings
-    warnings.warn(
-        "determine_resource_config() is deprecated and will be removed in a future version. "
-        "Resource configuration logic has been moved to setup_benchmark().",
-        DeprecationWarning,
-        stacklevel=2
-    )
-    cfg_para_dict, para_scan_group1, para_scan_group2, path_para_dict, \
-    bin_path_format, trace_path_para, plot_path_para, csv_xlxs_root, case_pth = path_params
-    
-    if args.test_case in two_stage_case_coll or need_repack:
-        if args.num_cores is not None:
-            num_cores = apply_forced_num_cores(bin_list, args.num_cores, args.num_cores)
-        else:
-            num_cores = sum(_bin.num_resources for _bin in bin_list)
-    else:
-        num_cores = args.num_cores
-        bin_list = []
-
-    return num_cores, bin_list
 
 def create_scheduler_elements_with_config(args, path_params, path_ctx, workload, num_cores, bin_list):
     """
@@ -405,7 +309,10 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
 
         else:
             # ========== Repack: Fixcore mode (bypass greedy bin-packing) ==========
-            if USE_FIXCORE_REPACK:
+            repack_mode = args.binpack_cfg.get('repack_mode', 'fixcore')
+            if repack_mode not in ('fixcore', 'greedy'):
+                raise ValueError(f"Invalid repack_mode: {repack_mode!r}. Expected 'fixcore' or 'greedy'.")
+            if repack_mode == 'fixcore':
                 # Fixcore 模式：ERT/DDL 已在 deduce_cfg2 中更新
                 # bin_list 保持 Phase 1 布局不变，不调用贪心装箱
                 max_core_num = sum(b.num_resources for b in bin_list)
@@ -532,9 +439,10 @@ def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_
 
     def pack(glb_p_list, bin_list, hyper_p, physical_graph_nx, need_repack):
         binpack_cfg = getattr(args, "binpack_cfg", None)
+        repack_mode = binpack_cfg.get('repack_mode', 'fixcore') if isinstance(binpack_cfg, dict) else 'fixcore'
         needs_legacy_runtime = (
-            isinstance(binpack_cfg, dict) and binpack_cfg.get("algorithm") == "scratch"
-        ) or (need_repack and not USE_FIXCORE_REPACK)
+            isinstance(binpack_cfg, dict) and binpack_cfg.get('algorithm') == 'scratch'
+        ) or (need_repack and repack_mode == 'greedy')
         if needs_legacy_runtime:
             sched_elements = create_scheduler_elements_with_config(
                 args, path_params, path_ctx, workload, num_cores, init_bin_list
@@ -607,15 +515,5 @@ def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, g
     return task_spec, rsc_list, msg_dispatcher, a_data_pipe, w_data_pipe, scheduler_list, trace_path
 
 def get_trace_path(args, trace_path_para, case_pth, path_ctx: PathContext):
-    # 使用旧方法生成路径
-    if args.jitter_sim_en:
-        old_trace_path = trace_fn_w_seed_fmt.format(**trace_path_para, **{"case": case_pth})
-    else:
-        old_trace_path = trace_fn_wo_seed_fmt.format(**trace_path_para, **{"case": case_pth})
-    
     path_ctx.case = case_pth
-    new_trace_path = path_ctx.get_trace_path()
-    
-    # 比较路径
-    compare_paths(old_trace_path, new_trace_path, f"trace_path ({case_pth})")
-    return new_trace_path
+    return path_ctx.get_trace_path()

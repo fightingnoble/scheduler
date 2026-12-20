@@ -262,20 +262,20 @@ def test_sim_main_has_no_toplevel_runtime_legacy_import():
 
 
 @pytest.mark.parametrize(
-    "algorithm,need_repack,use_fixcore,expect_legacy",
+    "algorithm,repack_mode,need_repack,expect_legacy",
     [
-        ("guided", False, True, False),
-        ("guided", True, True, False),
-        ("guided", True, False, True),
-        ("scratch", False, True, True),
+        ("guided", "fixcore", False, False),
+        ("guided", "fixcore", True, False),
+        ("guided", "greedy", True, True),
+        ("scratch", "fixcore", False, True),
     ],
 )
 def test_init_sched_components_binds_and_forwards_context(
-    monkeypatch, algorithm, need_repack, use_fixcore, expect_legacy
+    monkeypatch, algorithm, repack_mode, need_repack, expect_legacy
 ):
     import sim_main
 
-    args = argparse.Namespace(timestepxus=1, binpack_cfg={"algorithm": algorithm})
+    args = argparse.Namespace(timestepxus=1, binpack_cfg={"algorithm": algorithm, "repack_mode": repack_mode})
     sentinels = {name: object() for name in (
         "path_ctx", "workload", "num_cores", "initial_bin_list",
         "task_spec", "resource_list", "message_dispatcher", "activation_pipe",
@@ -326,7 +326,6 @@ def test_init_sched_components_binds_and_forwards_context(
         calls["perform"] = call_args
         return sentinels["result"]
 
-    monkeypatch.setattr(sim_main, "USE_FIXCORE_REPACK", use_fixcore)
     monkeypatch.setattr(sim_main, "create_scheduler_elements_with_config", fake_create)
     monkeypatch.setattr(sim_main, "build_simulation_env", fake_build)
     monkeypatch.setattr(sim_main, "perform_bin_packing", fake_perform)

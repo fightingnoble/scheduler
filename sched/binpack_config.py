@@ -20,6 +20,20 @@ class BinPackConfig(dict):
     # ========== 类型安全的属性访问 (New Interface) ==========
     
     @property
+    def repack_mode(self) -> str:
+        """重装箱模式: 'fixcore', 'greedy'"""
+        mode = self.get("repack_mode", "fixcore")
+        if mode not in ("fixcore", "greedy"):
+            raise ValueError(f"Invalid repack_mode: {mode!r}. Expected 'fixcore' or 'greedy'.")
+        return mode
+
+    @repack_mode.setter
+    def repack_mode(self, value: str):
+        if value not in ("fixcore", "greedy"):
+            raise ValueError(f"Invalid repack_mode: {value!r}. Expected 'fixcore' or 'greedy'.")
+        self["repack_mode"] = value
+
+    @property
     def algorithm(self) -> str:
         """算法选择: 'guided', 'scratch', 'mem_plan', 'full'"""
         return self.get("algorithm", "coalescing")
@@ -126,6 +140,7 @@ class BinPackConfig(dict):
         """
         return {
             "algorithm": "guided",
+            "repack_mode": "fixcore",
             "sort": "EAT",
             "mode": "non-block",
             "bin_sel_mod": "search",

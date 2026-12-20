@@ -174,3 +174,57 @@ def test_real_hardware_drives_comm_queue_and_dynamic_switches(monkeypatch):
     assert len(mapper.current_allocation["t2_0"]) == 2
     expected = 3 + 64 / 256 + 64 / second_bw + 3 * per_tile
     assert finished["t2_0"] == pytest.approx(expected, abs=1e-12)
+
+
+def test_performance_compute_adapter_matches_predict_and_advance():
+    from approach.exec_backend import ComputeBackend, TaskExecSpec, TaskExecState
+    from approach.hw_adapters import PerformanceComputeAdapter, create_execution_backend
+
+    spec = TaskExecSpec(task_id="t0", flops=10.0, exp_io_t=0.25)
+    state = TaskExecState(remaining_load=10.0, remaining_io_t=0.25)
+
+    det = PerformanceComputeAdapter(var_sl=0.2, var_ld=1.5, lat_jitter=0.1, exec_var_en=False)
+    assert isinstance(det, ComputeBackend)
+    pred = det.predict_next_completion(spec, 2, 2.5, state)
+    assert pred == pytest.approx((2.0 + 0.25) / 0.8 * 1.5 + 0.1)
+    mid = det.advance(spec, 2, 2.5, pred / 2.0, state)
+    assert not mid.finished and mid.state.remaining_load > 0
+    done = det.advance(spec, 2, 2.5, pred, state)
+    assert done.finished and done.state.remaining_load == 0.0 and done.state.remaining_io_t == 0.0
+
+    var = PerformanceComputeAdapter(var_sl=0.1, var_ld=1.2, lat_jitter=0.05, exec_var_en=True, exec_var_para={"scale": 0.1}, seed=7)
+    vpred = var.predict_next_completion(spec, 2, 2.5, state)
+    assert vpred > 0
+    vdone = var.advance(spec, 2, 2.5, vpred, state)
+    assert vdone.finished and vdone.state.remaining_load == 0.0
+
+    assert isinstance(create_execution_backend("ideal"), ExecutionBackend)
+    hw = create_execution_backend("hw", cap_list=[4], var_sl=0.1)
+    assert isinstance(hw, ExecutionBackend)
+    with pytest.raises(ValueError):
+        create_execution_backend("unknown")
+
+
+def test_hw_factory_drives_run_simulation_with_performance_compute(monkeypatch):
+    from approach import approach_Eq, approach_def
+    from approach.approach_def import GlobalEvent_t, MyGraph
+    from approach.approach_sched import PartitionConfig, acc_p_factory
+    from approach.approach_sim import run_simulation
+    from approach.exec_backend import CommEventQueue
+    from approach.hw_adapters import create_execution_backend
+
+    monkeypatch.setattr(approach_Eq, "unit_align", False)
+    monkeypatch.setattr(approach_def, "REALLOC_DISABLED", True)
+    ops = {"t0": []}
+    attrs = {"t0": dict(exp_comp_t=1.0, exp_io_t=0.0, base_size=1, ert=0.0, ddl=10.0)}
+    graph = MyGraph({}, ops, {}, attrs, {})
+    backend = create_execution_backend("hw", cap_list=[2], var_sl=0.2, var_ld=1.0, lat_jitter=0.0)
+    cfg = PartitionConfig(
+        1, [2], [1.0], graph, mapped_node_list=[["t0"]], swt_lat_list=[0.0],
+        exec_backend=backend, comm_queue=CommEventQueue(),
+    )
+    stats = Mock()
+    procs = acc_p_factory("reserv", cfg, stats)
+    run_simulation(procs, GlobalEvent_t([(0.0, "external")]), graph, T_hp=10.0)
+    finished = dict(call.args[1:] for call in stats.record_task_finish.call_args_list)
+    assert finished["t0_0"] == pytest.approx(1.0 / 0.8)

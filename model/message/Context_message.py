@@ -332,9 +332,4 @@ def trace_analyser(timing_flag_dict, trace_path, e2e_latency, lateness_mode, get
     else:
         return e2e_latency_list
 
-if __name__ == "__main__":
-    from model.trace_example import trace_example
-    dict_o, end_time, nx_graph = ContextMsg.find_sensor(trace_example)
-    print(dict_o)
-    print("end time: ", end_time)
 

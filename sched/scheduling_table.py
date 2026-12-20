@@ -741,35 +741,6 @@ tab_event_pattern_type = [str, int, str, int, float, float]
 
 
 
-def calc_free_spaces(items, bin_height, bin_width):
-    # Sort by start  
-    items.sort(key=lambda x: x[0]) 
-
-    free_spaces = []
-    prev_end = 0
-    prev_height = 0
-
-    for item in items:
-        start, height, length = item 
-        
-        # Calculate free space before this item
-        if start > prev_end:
-            free_spaces.append([prev_end, start - prev_end, bin_height - prev_height])
-
-        # Calculate free space above this item
-        if height < bin_height: 
-            free_spaces.append([start, length, bin_height - height])
-
-        # Update prev end and height
-        prev_end = start + length
-        prev_height = height
-
-    # Add trailing free space
-    if prev_end < bin_width:
-        free_spaces.append([prev_end, bin_width - prev_end, bin_height - prev_height])
-
-    return free_spaces
-
 def get_freespace_features(free_spaces):
     # Calculate total free area
     free_area = sum(w*h for x,y,w,h in free_spaces)
@@ -821,10 +792,3 @@ class BinGenInt(BinGenSelInt):
 def new_bin(spatial_size:int, temporal_size:int, id:int = 0, name:str = "bin"):
     SchedTab = SchedulingTableInt(spatial_size, temporal_size, id=id, name=name)
     return SchedTab
-            
-def extend_dummy_bins(bin_list, min_num_bins=-1):
-    min_num_bins = len(bin_list) if min_num_bins == -1 else min_num_bins
-    for bin_id in range(min_num_bins):
-        if bin_id >= len(bin_list):
-            bin_list.append(SchedulingTableInt(0, bin_id, 0, f'dummy_bin_{bin_id}'))
-    return bin_list

@@ -53,8 +53,8 @@ def test_a1_initial_bins_are_not_replayed(modules):
         assert _try_allocate(modules.alloc, remaining)[0] is False
 
 
-def _pack(sim, algorithm, bins, expected=(1, 2)):
-    args = SimpleNamespace(binpack_cfg={"algorithm": algorithm}, num_bins=2,
+def _pack(sim, algorithm, bins, expected=(1, 2), repack_mode="fixcore"):
+    args = SimpleNamespace(binpack_cfg={"algorithm": algorithm, "repack_mode": repack_mode}, num_bins=2,
                            exec_t_comp_ratioA=0.7, exec_t_comp_ratioB=0.5,
                            quantum_check_en=False)
     processes = [SimpleNamespace(pid=pid, task=SimpleNamespace(name=str(pid))) for pid in expected]
@@ -93,18 +93,17 @@ def test_a3_empty_repack_falls_back_only_in_greedy_mode(modules, capsys):
         assert result[0] is original and result[-1] is True
         assert result[1] == 2 and set(original[0].index_occupy_by_id()) == {1, 2}
         push.assert_not_called()
-        with patch.object(sim, "USE_FIXCORE_REPACK", False):
-            for before, after in [((), ()), ((), (1, 2)), ((1, 2), ()), ((1, 2), (1,))]:
-                push.return_value = _layout(sim, *after)
-                result = _pack(sim, "guided", _layout(sim, *before))
-                assert result[-1] is False
-                assert set(result[0][0].index_occupy_by_id()) == set(before)
-                output = capsys.readouterr().out
-                assert "FALLBACK TO PHASE 1" in output and "SUCCESS" not in output
-            push.return_value = _layout(sim, 1, 2)
-            assert _pack(sim, "guided", _layout(sim, 1, 2))[-1] is True
-            push.return_value = []
-            assert _pack(sim, "guided", [], expected=())[-1] is True
+        for before, after in [((), ()), ((), (1, 2)), ((1, 2), ()), ((1, 2), (1,))]:
+            push.return_value = _layout(sim, *after)
+            result = _pack(sim, "guided", _layout(sim, *before), repack_mode="greedy")
+            assert result[-1] is False
+            assert set(result[0][0].index_occupy_by_id()) == set(before)
+            output = capsys.readouterr().out
+            assert "FALLBACK TO PHASE 1" in output and "SUCCESS" not in output
+        push.return_value = _layout(sim, 1, 2)
+        assert _pack(sim, "guided", _layout(sim, 1, 2), repack_mode="greedy")[-1] is True
+        push.return_value = []
+        assert _pack(sim, "guided", [], expected=(), repack_mode="greedy")[-1] is True
 
 
 def test_a4_no_commit_for_empty_or_zero_allocation(modules):
