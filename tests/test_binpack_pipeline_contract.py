@@ -248,17 +248,42 @@ def gurobi_preflight():
         )
 
 
-def test_init_sched_components_binds_and_forwards_context(monkeypatch):
+def test_sim_main_has_no_toplevel_runtime_legacy_import():
+    import ast
+
+    tree = ast.parse((REPO_ROOT / "sim_main.py").read_text(encoding="utf-8"))
+    bad = []
+    for node in tree.body:
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sched.runtime_legacy"):
+            bad.append(node.module)
+        elif isinstance(node, ast.Import):
+            bad.extend(a.name for a in node.names if a.name.startswith("sched.runtime_legacy"))
+    assert bad == []
+
+
+@pytest.mark.parametrize(
+    "algorithm,need_repack,use_fixcore,expect_legacy",
+    [
+        ("guided", False, True, False),
+        ("guided", True, True, False),
+        ("guided", True, False, True),
+        ("scratch", False, True, True),
+    ],
+)
+def test_init_sched_components_binds_and_forwards_context(
+    monkeypatch, algorithm, need_repack, use_fixcore, expect_legacy
+):
     import sim_main
 
+    args = argparse.Namespace(timestepxus=1, binpack_cfg={"algorithm": algorithm})
     sentinels = {name: object() for name in (
-        "args", "path_ctx", "workload", "num_cores", "initial_bin_list",
+        "path_ctx", "workload", "num_cores", "initial_bin_list",
         "task_spec", "resource_list", "message_dispatcher", "activation_pipe",
-        "weight_pipe", "scheduler_list", "trace_path", "sim_step",
+        "weight_pipe", "scheduler_list", "trace_path",
         "num_periods", "warmup", "quantum_size", "event_range", "event_iter_dict",
         "cfg_params", "scan_group_1", "scan_group_2", "path_params", "bin_format",
         "trace_params", "plot_params", "csv_root", "case_path", "global_processes",
-        "call_bin_list", "hyper_period", "physical_graph", "need_repack", "result",
+        "call_bin_list", "hyper_period", "physical_graph", "result",
     )}
     path_params = (
         sentinels["cfg_params"],
@@ -272,9 +297,10 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
         sentinels["case_path"],
     )
     calls = {}
+    expected_sim_step = sim_main.elim_nume_error(1e-6 * args.timestepxus)
 
-    def fake_create(*args):
-        calls["create"] = args
+    def fake_create(*call_args):
+        calls["create"] = call_args
         return (
             sentinels["task_spec"],
             sentinels["resource_list"],
@@ -283,11 +309,11 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
             sentinels["weight_pipe"],
             sentinels["scheduler_list"],
             sentinels["trace_path"],
-            sentinels["sim_step"],
+            expected_sim_step,
         )
 
-    def fake_build(*args):
-        calls["build"] = args
+    def fake_build(*call_args):
+        calls["build"] = call_args
         return (
             sentinels["num_periods"],
             sentinels["warmup"],
@@ -296,16 +322,17 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
             sentinels["event_iter_dict"],
         )
 
-    def fake_perform(*args):
-        calls["perform"] = args
+    def fake_perform(*call_args):
+        calls["perform"] = call_args
         return sentinels["result"]
 
+    monkeypatch.setattr(sim_main, "USE_FIXCORE_REPACK", use_fixcore)
     monkeypatch.setattr(sim_main, "create_scheduler_elements_with_config", fake_create)
     monkeypatch.setattr(sim_main, "build_simulation_env", fake_build)
     monkeypatch.setattr(sim_main, "perform_bin_packing", fake_perform)
 
     pack = sim_main.init_sched_components(
-        sentinels["args"],
+        args,
         path_params,
         sentinels["path_ctx"],
         sentinels["workload"],
@@ -313,19 +340,10 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
         sentinels["initial_bin_list"],
     )
 
-    assert calls["create"] == (
-        sentinels["args"],
-        path_params,
-        sentinels["path_ctx"],
-        sentinels["workload"],
-        sentinels["num_cores"],
-        sentinels["initial_bin_list"],
-    )
-    assert calls["build"] == (
-        sentinels["args"], sentinels["workload"], sentinels["sim_step"]
-    )
+    assert "create" not in calls
+    assert calls["build"] == (args, sentinels["workload"], expected_sim_step)
     assert "perform" not in calls
-    assert pack.sim_step is sentinels["sim_step"]
+    assert pack.sim_step == expected_sim_step
     assert pack.num_periods is sentinels["num_periods"]
 
     result = pack(
@@ -333,16 +351,35 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
         sentinels["call_bin_list"],
         sentinels["hyper_period"],
         sentinels["physical_graph"],
-        sentinels["need_repack"],
+        need_repack,
     )
 
+    if expect_legacy:
+        assert calls["create"] == (
+            args,
+            path_params,
+            sentinels["path_ctx"],
+            sentinels["workload"],
+            sentinels["num_cores"],
+            sentinels["initial_bin_list"],
+        )
+        expected_legacy = (
+            sentinels["scheduler_list"],
+            sentinels["message_dispatcher"],
+            sentinels["activation_pipe"],
+            sentinels["weight_pipe"],
+        )
+    else:
+        assert "create" not in calls
+        expected_legacy = (None, None, None, None)
+
     expected_args = (
-        sentinels["args"],
+        args,
         sentinels["global_processes"],
         sentinels["num_cores"],
         sentinels["call_bin_list"],
         sentinels["hyper_period"],
-        sentinels["sim_step"],
+        expected_sim_step,
         sentinels["path_params"],
         sentinels["scan_group_1"],
         sentinels["event_iter_dict"],
@@ -350,13 +387,10 @@ def test_init_sched_components_binds_and_forwards_context(monkeypatch):
         sentinels["num_periods"],
         sentinels["cfg_params"],
         sentinels["physical_graph"],
-        sentinels["need_repack"],
+        need_repack,
         sentinels["plot_params"],
         sentinels["path_ctx"],
-        sentinels["scheduler_list"],
-        sentinels["message_dispatcher"],
-        sentinels["activation_pipe"],
-        sentinels["weight_pipe"],
+        *expected_legacy,
     )
     assert len(expected_args) == 20
     assert calls["perform"] == expected_args

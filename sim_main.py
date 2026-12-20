@@ -10,7 +10,6 @@ from model.message.data_pipe import DataPipe
 from sched.scheduling_table import SchedulingTableInt
 from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
 from model.resource_agent import Resource_model_int
-from sched.runtime_legacy.scheduler_agent import Scheduler
 from utils import build_path_old, get_case_path_str
 from global_var import *
 from utils import core_distr, vectorized_core_allocation
@@ -528,18 +527,26 @@ def init_sched_components(args, path_params, path_ctx, workload, num_cores, bin_
         pack(glb_p_list, bin_list, hyper_p, physical_graph_nx, need_repack)
             -> perform_bin_packing 结果 (bin_list, max_core_num, glb_p_list, hyper_p, repack_success)
     """
-    # step 4: 调度器元素（global_sched 统一接口的公用组件）
-    sched_elements = create_scheduler_elements_with_config(
-        args, path_params, path_ctx, workload, num_cores, bin_list
-    )
-    _, _, msg_dispatcher, a_data_pipe, w_data_pipe, \
-        scheduler_list, _, sim_step = sched_elements
+    sim_step = elim_nume_error(1e-6 * args.timestepxus)
     # step 5: 仿真环境
     num_periods, _, quantumSize, _, event_iter_dict = build_simulation_env(args, workload, sim_step)
     # path_params 解包（绑定闭包）
     cfg_para_dict, para_scan_group1, _, path_para_dict, _, _, plot_path_para, _, _ = path_params
+    init_bin_list = bin_list
 
     def pack(glb_p_list, bin_list, hyper_p, physical_graph_nx, need_repack):
+        binpack_cfg = getattr(args, "binpack_cfg", None)
+        needs_legacy_runtime = (
+            isinstance(binpack_cfg, dict) and binpack_cfg.get("algorithm") == "scratch"
+        ) or (need_repack and not USE_FIXCORE_REPACK)
+        if needs_legacy_runtime:
+            sched_elements = create_scheduler_elements_with_config(
+                args, path_params, path_ctx, workload, num_cores, init_bin_list
+            )
+            _, _, msg_dispatcher, a_data_pipe, w_data_pipe, \
+                scheduler_list, _, _ = sched_elements
+        else:
+            msg_dispatcher = a_data_pipe = w_data_pipe = scheduler_list = None
         return perform_bin_packing(
             args, glb_p_list, num_cores, bin_list, hyper_p,
             sim_step, path_para_dict, para_scan_group1,
@@ -586,6 +593,7 @@ def preprocess_args(args):
             args.binpack_cfg["core_size"] = "specified"
 
 def create_common_scheduler_elements(args, trace_path_para, case_pth, hyper_p, glb_p_list, scheduler_args, bin_list, path_ctx: PathContext):
+    from sched.runtime_legacy.scheduler_agent import Scheduler
     # ======================== path settings ================
     trace_path = get_trace_path(args, trace_path_para, case_pth, path_ctx)
     scheduler_args.update({"trace_path": trace_path})

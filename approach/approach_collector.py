@@ -1719,7 +1719,7 @@ class StatisticsCollector:
         lines.append("")
         
         if stats['mode'] == 'raw':
-            lines.append(f"原始数据点数量: {stats['raw_data_count']}")
+            lines.append(f"原始数据点数量: {len(stats.get('raw_data') or [])}")
         else:
             binned_summary = stats.get('binned_summary', [])
             if binned_summary:
@@ -1787,7 +1787,7 @@ class StatisticsCollector:
             fit = kwargs.get('fit', 'none')
             iqr_band = kwargs.get('iqr_band', (0.25, 0.75))
             show = kwargs.get('show', False)
-            self.plot_motiv_case3(percentile=percentile, iqr_band=iqr_band, 
+            self.plot_motiv_case3(collector_base=self, percentile=percentile, iqr_band=iqr_band,
                                  fit=fit, show=show)
         else:
             raise ValueError(f"Invalid case number: {case}. Must be 1, 2, or 3.")

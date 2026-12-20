@@ -81,3 +81,19 @@ def test_export_summary_uses_current_plot_signature(tmp_path, mode):
 
     stats.export_summary()
     assert (tmp_path / "summary.txt").is_file()
+
+
+@pytest.mark.parametrize("mode", ["binned", "raw"])
+def test_export_motiv_case3_passes_collector_base(tmp_path, monkeypatch, mode):
+    stats = StatisticsCollector()
+    stats.motiv3_mode = mode
+    captured = {}
+
+    def fake_plot(**kwargs):
+        captured.update(kwargs)
+
+    monkeypatch.setattr(StatisticsCollector, "plot_motiv_case3", staticmethod(fake_plot))
+    out = tmp_path / f"motiv3-{mode}.txt"
+    stats.export_motiv_case_results(case=3, save_path=str(out), verbose=False)
+    assert captured["collector_base"] is stats
+    assert out.is_file()
