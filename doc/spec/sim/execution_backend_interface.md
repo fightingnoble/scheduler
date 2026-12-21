@@ -154,7 +154,7 @@ apply_allocation(ctx) -> AllocationResult(accepted, blocking_dt, reason)
 
 3. **切换计费独立判定**
    - `charge_realloc = false` 时，本次切换开销为零。
-   - `charge_realloc = true` 时，由后端依据相应模型确定实际切换开销。
+   - `charge_realloc = true` 时，默认按 [重分配切换延迟建模规范](../model/reallocation_latency_spec.md) 采用分区级保守上界；依赖新旧分配差值的细粒度切换模型仅作为物理布局专项评估的可选扩展。
    - 调度策略可使用预设延迟估算 slack，实际阻塞时间以返回的 `blocking_dt` 为准。
 
 4. **调度层根据返回值确定后续行为**

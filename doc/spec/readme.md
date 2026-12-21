@@ -77,6 +77,7 @@ stat/runtime_overhead_spec.md      (Algorithm 2 运行时开销测量、审稿�
 |------|----------|
 | [cfg/binpack_config_design.md](./cfg/binpack_config_design.md) | BinPackConfig 参数配置类设计 |
 | [model/latency_model.md](./model/latency_model.md) | 访存拥塞延迟建模（排队论与概率分布） |
+| [model/reallocation_latency_spec.md](./model/reallocation_latency_spec.md) | 重分配切换延迟建模规范（分区级保守上界决策） |
 
 ### 2.6 其他
 
