@@ -8,7 +8,7 @@ from approach.approach_initiator import instantiate_processors, instantiate_mygr
 from approach.approach_sched import PartitionConfig
 from approach.approach_sim import run_simulation
 from modeling.hardware.approach_Eq import set_time_unit, trasfer_realloc_as_task
-from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, FLOPS_PER_CORE
+from cfgs.hardware import BW_DRAM, FLOPS_PER_CORE, GLB_BUFFER_SIZE_PER_CORE, elim_nume_error
 from approach.approach_def import set_verbose_output
 
 set_verbose_output(False)

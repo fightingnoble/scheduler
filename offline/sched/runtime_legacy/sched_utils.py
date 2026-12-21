@@ -1,7 +1,6 @@
 from __future__ import annotations
 import math, re
 from typing import Any, Dict, List, Optional, Union
-from global_var import *
 from utils import load_pickle
 
 from modeling.hardware.buffer import EventCache, TriggerCache

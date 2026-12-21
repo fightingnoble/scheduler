@@ -11,7 +11,6 @@ if TYPE_CHECKING:
     from typing import Any, List, Dict
     from offline.sched.scheduling_table import SchedulingTableInt
 
-from global_var import *
 from modeling.hardware.resource_agent import Resource_model_int
 from offline.support.task_queue_agent import TaskQueue 
 from modeling.hardware.buffer import Buffer

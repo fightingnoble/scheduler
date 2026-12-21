@@ -10,11 +10,11 @@
 
 | 模块 | 职责 | 主要位置 |
 | --- | --- | --- |
-| 工作负载与延迟建模 | 生成 DAG、周期、计算量与波动分布 | `task/`、`approach/approach_Eq.py` |
+| 工作负载与延迟建模 | 生成 DAG、周期、计算量与波动分布 | `offline/task/`、`modeling/hardware/approach_Eq.py` |
 | 链级时序推导（Phase I） | 把 E2E 截止期拆成单任务 ERT、DDL 与核数预算 | `sched/slack_estim.py`、`sched/packing_solver/chain_slack_assign.py` |
 | 离线规划与旧仿真（Phase II/III） | 任务建模、聚类分箱（Split）、离线贪心、旧逐周期调度与专用原语 | `offline/task/`、`offline/sched/`、`offline/sim_main.py`、`offline/support/` |
 | 事件驱动运行时 | 就绪队列、动态分配、时钟竞速与执行后端协议 | `approach/` |
-| 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `modeling/`（含 `modeling/mapper/mem_planner.py`、`modeling/mapper/tile_2d_mesh_mapper_fixed.py`） |
+| 底层硬件与映射模型 | 硬件执行公式、后端协议/适配器、NoC、缓冲、内存规划、2D Mesh 布局 | `modeling/hardware/`（含 `approach_Eq.py`、`exec_backend.py`、`hw_adapters.py`、`mapper/`） |
 | 实验、校验与统计 | 动机/消融实验、T-Digest 统计、标准校验工具 | `scripts/`（含 `repo_check.py`）、`approach/approach_collector.py`、`modeling/ref_tdigest.py` |
 
 端到端执行由 `main_approach.py` 串联为四步：`approach_setup.py` 调用 `sim_main.py` 完成 DAG 构建与 `deduce_cfg2()` 初始时间片分配（Step 0–1）→ `global_sched_alloc.py` 执行 Split 聚类分箱（Step 2）→ 按 `ratioB != -1 and ratioA != ratioB` 触发 Repack（Step 3，由 `BinPackConfig.repack_mode` 选择 `fixcore` 或 `greedy`，默认 `fixcore`）→ `approach_initiator.py` 构造 `PartitionConfig`（支持 `--exec_backend ideal|hw`）并交由 `approach_sim.py:run_simulation()` 驱动仿真与统计（Step 4）。

@@ -5,7 +5,7 @@ from collections import OrderedDict
 import math
 import numpy as np
 
-from global_var import *
+from cfgs.hardware import FLOPS_PER_CORE
 from offline.task.task_agent import ProcessInt
 from offline.support.lru import LRUCache
 from offline.support.task_queue_agent import TaskQueue

@@ -11,7 +11,7 @@ from modeling.hardware.exec_backend import (
 from modeling.hardware.hw_adapters import (
     BufferMemoryHook, CompositeHardwareBackend, MeshReallocAdapter, NoCCommAdapter,
 )
-from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
+from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from modeling.hardware.buffer import Buffer, Data, LifeTimeModel
 from modeling.hardware.noc import aggregate_model, ideal_model
 from modeling.hardware.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper

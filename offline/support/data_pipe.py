@@ -22,7 +22,8 @@ from modeling.hardware.buffer import Data, Buffer
 from typing import Any, List, Dict, Callable, Generator
 from queue import Queue
 import numpy as np
-from global_var import *
+from cfgs.hardware import numerical_tol_bit
+from offline.offline_vars import numerical_error_tol_rel
 from offline.support.Context_message import ContextMsg
 from modeling.event_gen.e2e_latency import exp_jitter
 from modeling.hardware.performance import avg_trasfer_time, multicast_lat_scaler

@@ -2,7 +2,9 @@ from __future__ import annotations
 import numpy as np
 import warnings
 from typing import Any, Dict, List, Tuple
-from global_var import *
+import math
+from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error, numerical_error_tol_abs
+from offline.offline_vars import trace_list
 from collections import defaultdict
 
 from modeling.hardware.buffer import Buffer, EventCache, TriggerCache

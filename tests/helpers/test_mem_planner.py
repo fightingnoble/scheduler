@@ -6,7 +6,7 @@ Recovery: git checkout archive/test_pipeline-20260612 -- sched/global_sched.py
 """
 from typing import List, Dict
 import math
-from global_var import elim_nume_error
+from cfgs.hardware import elim_nume_error
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.task.task_agent import ProcessInt
 from offline.sched.runtime_legacy.scheduler_agent import Scheduler

@@ -1,13 +1,34 @@
 from dataclasses import dataclass, field
 import os
 from typing import Optional
-from global_var import (
-  bin_save_fmt, routing_table_save_fmt, cache_root_fmt, bin_fn_fmt,
-  trace_fn_w_seed_fmt, trace_fn_wo_seed_fmt,
-  plt_fn_w_seed_fmt, plt_fn_wo_seed_fmt,
-  csv_root_fmt, trace_root_fmt, plot_root_fmt, cfg_root_fmt,
-  log_root_fmt, cfg_root_dir_fmt, ld_fmt
-)
+cfg_dir = "./cfgs"
+log_dir = "./log"
+plot_dir = "./plot"
+trace_dir = "./trace"
+cache_dir = "./cache"
+csv_dir = "./csv"
+
+ld_fmt = r"x{aux_scale_factor}_{e2e_latency}s"
+
+cfg_root_fmt = r"x{aux_scale_factor}_{e2e_latency}s_rda-{exec_t_comp_ratioA:.2%}(S)_{lateness_mode:s}"
+cache_root_fmt = os.path.join(cache_dir, r"{root_dir}", r"{cfg_n}")
+plot_root_fmt = os.path.join(plot_dir, r"{root_dir}", r"{cfg_n}")
+trace_root_fmt = os.path.join(trace_dir, r"{root_dir}", r"{cfg_n}")
+
+log_root_fmt = os.path.join(log_dir, r"{root_dir}", r"{cfg_n}")
+cfg_root_dir_fmt = os.path.join(cfg_dir, r"{root_dir}", r"{cfg_n}")
+csv_root_fmt = os.path.join(csv_dir, r"{root_dir}")
+
+bin_fn_fmt = r"bin_list_{force_suffix}{num_cores}{i_file_suffix}.pkl"
+routing_table_fn_fmt = r"routing_table_{force_suffix}{num_cores}{i_file_suffix}.pkl"
+bin_save_fmt = os.path.join(cache_root_fmt, bin_fn_fmt)
+routing_table_save_fmt = os.path.join(cache_root_fmt, routing_table_fn_fmt)
+
+plt_fn_w_seed_fmt = r"{plot_root}/{case}_{plt_size}_{force_suffix}{num_cores}_seed_{seed}{file_suffix}.pdf"
+plt_fn_wo_seed_fmt = r"{plot_root}/{case}_{plt_size}_{force_suffix}{num_cores}{file_suffix}.pdf"
+
+trace_fn_wo_seed_fmt = r"{trace_root}/{case}_e2e_trace_{force_suffix}{num_cores}.pkl"
+trace_fn_w_seed_fmt = r"{trace_root}/{case}_e2e_trace_{force_suffix}{num_cores}_seed_{seed}{file_suffix}.pkl"
 
 
 @dataclass

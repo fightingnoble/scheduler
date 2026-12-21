@@ -5,7 +5,8 @@ from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, List
 from queue import Queue
-from global_var import *
+from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error, numerical_error_tol_abs
+from offline.offline_vars import flop1u_error_tol_bit
 from utils import core_distr
 from functools import reduce
 

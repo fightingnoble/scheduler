@@ -13,7 +13,8 @@ import copy
 import numpy as np
 import math
 
-from global_var import *
+from cfgs.hardware import elim_nume_error, numerical_tol_bit
+from offline.offline_vars import time1n_error_tol_abs
 from offline.support.Context_message import ContextMsg
 from modeling.hardware.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
 from modeling.event_gen.e2e_latency import jitter_gen_biside

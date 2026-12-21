@@ -6,8 +6,8 @@ import bisect
 import numpy as np
 from modeling.hardware.resource_agent import Resource_model_int
 from offline.task.task_agent import ProcessInt
-from global_var import fork_pid_base
-from global_var import *
+from cfgs.hardware import elim_nume_error
+from offline.offline_vars import fork_pid_base
 
 class SchedulingTableInt(object): 
     """

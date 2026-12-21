@@ -30,7 +30,7 @@ import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.colors as mcolors
 from utils import time_cnt, pyinstr_profiler
-from global_var import *
+from cfgs.hardware import elim_nume_error
 from tqdm import tqdm
 
 @dataclass

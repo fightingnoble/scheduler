@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from offline.support.lru import LRUCache
 
 import numpy as np
-from global_var import *
+from cfgs.hardware import FLOPS_PER_CORE, numerical_tol_bit
 from offline.sched.scheduling_table import SchedulingTableInt, get_freespace_features
 
 # =============== Bin related functions ===============

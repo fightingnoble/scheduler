@@ -1,6 +1,6 @@
 from __future__ import annotations
 import typing
-from global_var import *
+from cfgs.hardware import FLOPS_PER_CORE, elim_error, elim_nume_error, numerical_error_tol_abs, numerical_tol_bit
 from typing import Dict, List, Tuple, Union, Any, OrderedDict
 from modeling.event_gen.e2e_latency import exp_jitter
 from modeling.hardware.performance import slack_comp

@@ -1,6 +1,6 @@
 from typing import Dict, List, Tuple
 from queue import Queue
-from global_var import *
+from cfgs.hardware import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
 
 from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
 from modeling.hardware.buffer import Buffer

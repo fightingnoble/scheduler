@@ -4,7 +4,7 @@ from itertools import chain
 from queue import Queue
 from collections import OrderedDict
 from typing import Any, Callable, Set, List
-from utils import elim_nume_error
+from cfgs.hardware import elim_nume_error
 
 import numpy as np
 import time

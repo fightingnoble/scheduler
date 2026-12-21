@@ -5,7 +5,6 @@ from typing import List, Dict
 import math
 import os
 import numpy as np
-from global_var import *
 
 import matplotlib.colors as mcolors
 from matplotlib import pyplot as plt

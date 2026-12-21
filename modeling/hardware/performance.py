@@ -1,4 +1,4 @@
-from global_var import AVG_HOP_NUM, LAT_PER_HOP, BW_DRAM, BROADCAST_SCALER, AVG_HEAD_LAT
+from cfgs.hardware import AVG_HEAD_LAT, AVG_HOP_NUM, BROADCAST_SCALER, BW_DRAM, LAT_PER_HOP
 
 
 # cal_lat = lambda lat, lat_jitter=0, var_sl=1, var_ld=1: lat*(1+var_sl) * var_ld + lat_jitter

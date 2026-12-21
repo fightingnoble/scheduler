@@ -4,7 +4,8 @@ if typing.TYPE_CHECKING:
     from .approach_collector import StatisticsCollector
 
 from collections import OrderedDict
-from utils import core_distr, elim_nume_error
+from utils import core_distr
+from cfgs.hardware import elim_nume_error
 import functools
 import types
 from itertools import chain

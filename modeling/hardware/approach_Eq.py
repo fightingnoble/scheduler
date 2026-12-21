@@ -3,7 +3,7 @@
 """
 import math
 from typing import Dict, Any, Union
-from global_var import elim_nume_error
+from cfgs.hardware import elim_nume_error
 
 from scipy.stats import truncnorm as _scipy_truncnorm, truncexpon as _scipy_truncexpon, expon as _scipy_expon, norm as _scipy_norm
 from scipy.stats import poisson

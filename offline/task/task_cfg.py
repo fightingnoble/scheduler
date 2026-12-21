@@ -8,7 +8,8 @@ import networkx as nx
 import pandas as pd
 import ast
 
-from global_var import *
+from cfgs.hardware import BW_DRAM, elim_nume_error
+from offline.offline_vars import fork_pid_base, max_fork_candi_num, max_fork_pid
 from offline.task.task_agent import TaskInt, TaskIntAttr
 from offline.support.task_queue_agent import TaskQueue 
 from offline.task.task_agent import ProcessInt

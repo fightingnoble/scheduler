@@ -32,7 +32,7 @@ SCENARIOS = {
 
 
 def _build_pipeline_args(output_root: Path, scenario: str):
-    from global_var import case_name_bp
+    from cfgs.case_names import case_name_bp
     from utils import input_parser
 
     scenario_config = SCENARIOS[scenario]

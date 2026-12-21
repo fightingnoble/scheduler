@@ -1,12 +1,12 @@
 import os
 import pickle, argparse, time
 from functools import wraps, reduce
-from global_var import cfg_dir
+from cfgs.case_names import case_name_bp, case_name_bp_input, case_name_cyc, case_name_cyc_input, case_name_dyn, case_name_dyn_input, case_name_fifo, case_name_fifo_input, case_name_glb, case_name_glb_input, case_name_pglb, case_name_pglb_input, case_suffix_N_barrier
+from paths import cfg_dir, cfg_root_fmt, csv_dir, plot_root_fmt, trace_root_fmt
 from typing import Dict, Callable, List
 import pandas as pd
 import numpy as np
 import json
-from global_var import *
 import ast
 from collections import OrderedDict
 

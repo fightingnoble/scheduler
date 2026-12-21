@@ -4,7 +4,6 @@ import pyro.poutine as poutine
 from pyro.infer import Trace_ELBO
 from graphviz import Digraph
 from collections import OrderedDict
-from global_var import *
 
 from collections import defaultdict
 

@@ -11,7 +11,7 @@ from modeling.hardware.exec_backend import (
     ReallocContext, ReallocOverheadBackend, StepAdvanceResult, TaskExecSpec, TaskExecState,
 )
 from modeling.hardware.buffer import Buffer, Data
-from global_var import BW_DRAM
+from cfgs.hardware import BW_DRAM
 from modeling.hardware.noc import NoC_model, ideal_model
 from modeling.hardware.performance import cal_lat, slack_comp
 from modeling.hardware.resource_agent import Resource_model_int

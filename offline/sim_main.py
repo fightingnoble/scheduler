@@ -7,7 +7,8 @@ from offline.task.task_agent import TaskInt
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
 from utils import build_path_old, get_case_path_str
-from global_var import *
+from cfgs.hardware import elim_nume_error
+from cfgs.case_names import one_stage_case_coll, two_stage_case_coll
 from utils import core_distr, vectorized_core_allocation
 from paths import PathContext
 import numpy as np

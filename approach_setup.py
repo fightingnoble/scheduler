@@ -6,7 +6,6 @@ from offline.sim_main import (build_paths_and_ctx, build_workload_and_criticalit
                      init_sched_components, preprocess_args,
                      apply_forced_num_cores, generate_bin_paths,
                      render_bin_pack_plots)
-from global_var import *
 from approach.approach_initiator import instantiate_mygraph_from_json
 
 def run_benchmark_setup_pipeline(

@@ -8,7 +8,7 @@ import warnings
 import math, copy
 import numpy as np
 from typing import Dict, Tuple
-from global_var import numerical_tol_bit
+from cfgs.hardware import numerical_tol_bit
 
 class WatermarkStrategy(object):
     """

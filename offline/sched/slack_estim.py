@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from offline.task.task_agent import TaskBase, ProcessBase, TaskIntAttr, ProcessInt, TaskInt
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
-from global_var import *
+from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
 from offline.sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
 from modeling.hardware.approach_Eq import SenVarDist
 from offline.sched.ref_alloc_search import TaskConstraints

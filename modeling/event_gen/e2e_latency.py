@@ -1,7 +1,6 @@
 from __future__ import annotations
 from scipy.stats import truncnorm as _scipy_truncnorm, truncexpon as _scipy_truncexpon, expon as _scipy_expon, norm as _scipy_norm
 from typing import List, Dict, Union, Callable
-from global_var import *
 import numpy as np
 
 

@@ -1,6 +1,7 @@
 from approach.approach_def import set_verbose_output, set_realloc_disabled
 from approach.approach_sched import PartitionConfig
-from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, case_name_bp
+from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
+from cfgs.case_names import case_name_bp
 from modeling.hardware.approach_Eq import trasfer_realloc_as_task, set_time_unit
 from approach.approach_initiator import instantiate_processors, get_partition_info, initialize_events
 from approach.approach_sim import run_simulation
