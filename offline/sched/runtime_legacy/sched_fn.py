@@ -9,12 +9,12 @@ from global_var import *
 from utils import core_distr
 from functools import reduce
 
-from model.buffer import Buffer, EventCache, TriggerCache
-from model.buffer import Buffer, Data
-from model.resource_agent import Resource_model_int
+from modeling.buffer import Buffer, EventCache, TriggerCache
+from modeling.buffer import Buffer, Data
+from modeling.resource_agent import Resource_model_int
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 from offline.support.wartermark_strategy import WatermarkStrategy
-from model.performance import slack_comp
+from modeling.performance import slack_comp
 
 from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt

@@ -9,7 +9,7 @@ import json
 import os
 from functools import reduce
 from approach.approach_Eq import time_gt, elim_nume_error, cal_cost
-from approach.ref_tdigest import TDigestStreamingHistogram # Assuming ref_tdigest.py is in the same directory
+from modeling.ref_tdigest import TDigestStreamingHistogram # Assuming ref_tdigest.py is in the same directory
 import numpy as np
 import pytest
 

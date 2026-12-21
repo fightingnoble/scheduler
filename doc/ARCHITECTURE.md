@@ -14,8 +14,8 @@
 | 链级时序推导（Phase I） | 把 E2E 截止期拆成单任务 ERT、DDL 与核数预算 | `sched/slack_estim.py`、`sched/packing_solver/chain_slack_assign.py` |
 | 离线规划与旧仿真（Phase II/III） | 任务建模、聚类分箱（Split）、离线贪心、旧逐周期调度与专用原语 | `offline/task/`、`offline/sched/`、`offline/sim_main.py`、`offline/support/` |
 | 事件驱动运行时 | 就绪队列、动态分配、时钟竞速与执行后端协议 | `approach/` |
-| 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `model/`（含 `model/mapper/mem_planner.py`、`model/mapper/tile_2d_mesh_mapper_fixed.py`） |
-| 实验、校验与统计 | 动机/消融实验、T-Digest 统计、标准校验工具 | `scripts/`（含 `repo_check.py`）、`approach/approach_collector.py`、`approach/ref_tdigest.py` |
+| 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `modeling/`（含 `modeling/mapper/mem_planner.py`、`modeling/mapper/tile_2d_mesh_mapper_fixed.py`） |
+| 实验、校验与统计 | 动机/消融实验、T-Digest 统计、标准校验工具 | `scripts/`（含 `repo_check.py`）、`approach/approach_collector.py`、`modeling/ref_tdigest.py` |
 
 端到端执行由 `main_approach.py` 串联为四步：`approach_setup.py` 调用 `sim_main.py` 完成 DAG 构建与 `deduce_cfg2()` 初始时间片分配（Step 0–1）→ `global_sched_alloc.py` 执行 Split 聚类分箱（Step 2）→ 按 `ratioB != -1 and ratioA != ratioB` 触发 Repack（Step 3，由 `BinPackConfig.repack_mode` 选择 `fixcore` 或 `greedy`，默认 `fixcore`）→ `approach_initiator.py` 构造 `PartitionConfig`（支持 `--exec_backend ideal|hw`）并交由 `approach_sim.py:run_simulation()` 驱动仿真与统计（Step 4）。
 
@@ -58,24 +58,24 @@ flowchart LR
 
 `approach/hw_adapters.py` 封装了已修复的底层硬件模型，可直接作为 `PartitionConfig(exec_backend=..., comm_queue=...)` 的输入：
 
-- `NoCCommAdapter`：包装 `model/noc.py`（已将 `ctypes.Union` 改为 `typing.Union` 并补齐 `aggregate_model.update_overtime()` 按经过时间消耗积压量），严格以 `payload_bytes / eff_bw` 计算传输延迟并输出 `CommTransfer`。
-- `MeshReallocAdapter`：包装 `model/mapper/tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与 `compute_realloc_latency()`，按真实迁移 Tile 数 `max(|A\B|, |B\A|)` 估算阻塞时长。
-- `BufferMemoryHook`：包装 `model/buffer.py`（已允许刚好装满容量、修正无引用回收调用与 `retain_most_recent()` 容量返还、记账脱离 `verbose`）提供字节级 `check_memory_feasible()`。
+- `NoCCommAdapter`：包装 `modeling/noc.py`（已将 `ctypes.Union` 改为 `typing.Union` 并补齐 `aggregate_model.update_overtime()` 按经过时间消耗积压量），严格以 `payload_bytes / eff_bw` 计算传输延迟并输出 `CommTransfer`。
+- `MeshReallocAdapter`：包装 `modeling/mapper/tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与 `compute_realloc_latency()`，按真实迁移 Tile 数 `max(|A\B|, |B\A|)` 估算阻塞时长。
+- `BufferMemoryHook`：包装 `modeling/buffer.py`（已允许刚好装满容量、修正无引用回收调用与 `retain_most_recent()` 容量返还、记账脱离 `verbose`）提供字节级 `check_memory_feasible()`。
 - `CompositeHardwareBackend`：组合默认 `IdealExecutionBackend`、`NoCCommAdapter` 与 `MeshReallocAdapter`，已通过 `tests/test_hw_adapters.py` 的真实主循环端到端测试。
 
 其余可复用底层资产：
 
-- `model/mapper/mem_planner.py`：已修复 `MemMap.alloc()` 中间切分顺序、`release()` 尾部左合并与 `best_fit`/`worst_fit` 过滤索引错位，可用于离线字节级片上存储评估。
+- `modeling/mapper/mem_planner.py`：已修复 `MemMap.alloc()` 中间切分顺序、`release()` 尾部左合并与 `best_fit`/`worst_fit` 过滤索引错位，可用于离线字节级片上存储评估。
 - `model/message/`（`data_pipe.py` 已合并 `MsgDispatcher` 与触发处理、`Context_message.py`）：保留在途数据、控制分发与因果 Trace 参考；0 引用的 `message_pipe.py` 已归档至 `old/legacy_fragments/`。
-- `model/performance.py`、`model/resource_agent.py`、`model/event_gen/e2e_latency.py`：保留 M/M/1 访存延迟、逐时间步推进与随机扰动模型（旧 `Barrier` 已并入 `sched/runtime_legacy/scheduler_agent.py`）。
+- `modeling/performance.py`、`modeling/resource_agent.py`、`modeling/event_gen/e2e_latency.py`：保留 M/M/1 访存延迟、逐时间步推进与随机扰动模型（旧 `Barrier` 已并入 `sched/runtime_legacy/scheduler_agent.py`）。
 - `optimizer/`：独立的调度器解析化/可微概率建模模块（PyTorch + Pyro）。
 - `trash/`：保留不再参与主链路的旧外围目录与零引用代码（`csv/`、`analyze/`、`run/`、`example/bm1–bm3`、`trace_example.py`、`message_pipe.py`、`spec.py`、`position_table.py`、`fit.py`、`throughput_cnt.py`）。
 - `sched/runtime_legacy/`：仍为 scratch 与非 fixcore 离线装箱提供 `Scheduler`、`check_complete`、`check_miss`、`pendingToReady`、`data_pipe_read`、`release_rsc`、`get_target_bin_id`、`get_rsc_2b_released`。
 
 仍存在 6 对受 `TYPE_CHECKING` 或旧运行时互调约束的双向引用：
 
-- `model/buffer.py` ↔ `task/task_agent.py`
-- `model/buffer.py` ↔ `model/message/Context_message.py`
+- `modeling/buffer.py` ↔ `task/task_agent.py`
+- `modeling/buffer.py` ↔ `model/message/Context_message.py`
 - `model/message/Context_message.py` ↔ `task/task_agent.py`
 - `model/resource_agent.py` ↔ `sched/scheduling_table.py`
 - `model/resource_agent.py` ↔ `task/task_agent.py`

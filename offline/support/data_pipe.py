@@ -18,14 +18,14 @@
 
 import math
 from offline.support.task_queue_agent import TaskQueue
-from model.buffer import Data, Buffer
+from modeling.buffer import Data, Buffer
 from typing import Any, List, Dict, Callable, Generator
 from queue import Queue
 import numpy as np
 from global_var import *
 from offline.support.Context_message import ContextMsg
-from model.event_gen.e2e_latency import exp_jitter
-from model.performance import avg_trasfer_time, multicast_lat_scaler
+from modeling.event_gen.e2e_latency import exp_jitter
+from modeling.performance import avg_trasfer_time, multicast_lat_scaler
 
 class DataPipe:
     def __init__(self, data_type, num_reciever:int, 

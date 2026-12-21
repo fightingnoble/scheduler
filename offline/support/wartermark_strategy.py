@@ -3,7 +3,7 @@ from typing import List
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from offline.task.task_agent import ProcessBase
-    from model.buffer import EventCache, TriggerCache
+    from modeling.buffer import EventCache, TriggerCache
 import warnings
 import math, copy
 import numpy as np
@@ -294,7 +294,7 @@ class WatermarkStrategy(object):
 
 
 if __name__ == "__main__":
-    from model.buffer import Buffer
+    from modeling.buffer import Buffer
     class ProcessSample(ProcessBase):
         def __init__(self, pid=0):
             self.pred_data = {}

@@ -5,7 +5,7 @@ import torch
 import pyro.poutine as poutine
 
 from global_var import *
-from model.event_gen.e2e_latency import get_truncnorm_para
+from modeling.event_gen.e2e_latency import get_truncnorm_para
 from utils import core_distr
 from optimizer.dist_custom import TruncatedNormal
 

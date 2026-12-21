@@ -12,9 +12,9 @@ from approach.hw_adapters import (
     BufferMemoryHook, CompositeHardwareBackend, MeshReallocAdapter, NoCCommAdapter,
 )
 from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
-from model.buffer import Buffer, Data, LifeTimeModel
-from model.noc import aggregate_model, ideal_model
-from model.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from modeling.buffer import Buffer, Data, LifeTimeModel
+from modeling.noc import aggregate_model, ideal_model
+from modeling.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 def test_aggregate_drains_from_last_absolute_timestamp():
@@ -69,7 +69,7 @@ def test_buffer_reclaims_every_evicted_byte(verbose):
 
 
 def test_mem_map_split_merge_and_fit_indices():
-    from model.mapper.mem_planner import Block, MemMap
+    from modeling.mapper.mem_planner import Block, MemMap
 
     mem = MemMap(30)
     mem.alloc(0, 2, 3, 0)

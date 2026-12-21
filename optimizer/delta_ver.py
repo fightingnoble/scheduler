@@ -15,7 +15,7 @@ from pyro.infer import SVI, Trace_ELBO
 from pyro.optim import ClippedAdam
 from torch.distributions import constraints
 import networkx as nx
-from model.event_gen.e2e_latency import get_truncexpon_param, get_truncnorm_para
+from modeling.event_gen.e2e_latency import get_truncexpon_param, get_truncnorm_para
 
 from pyro.infer.autoguide import AutoDelta, AutoNormal
 from pyro.infer import Trace_ELBO, TraceEnum_ELBO, config_enumerate

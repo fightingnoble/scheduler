@@ -10,12 +10,12 @@ from approach.exec_backend import (
     CommBackend, CommTransfer, ComputeBackend, IdealExecutionBackend,
     ReallocContext, ReallocOverheadBackend, StepAdvanceResult, TaskExecSpec, TaskExecState,
 )
-from model.buffer import Buffer, Data
+from modeling.buffer import Buffer, Data
 from global_var import BW_DRAM
-from model.noc import NoC_model, ideal_model
-from model.performance import cal_lat, slack_comp
-from model.resource_agent import Resource_model_int
-from model.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from modeling.noc import NoC_model, ideal_model
+from modeling.performance import cal_lat, slack_comp
+from modeling.resource_agent import Resource_model_int
+from modeling.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 @dataclass
