@@ -4,7 +4,7 @@ Moved out of sched/slack_estim.py (B6-SPLIT-003, 2026-06-29). Was the module __m
 now an explicit external test entry. Run: python test_deduce_cfg2.py [--profiling_filename ...]
 Recovery: git checkout archive/test_pipeline-20260612 -- sched/slack_estim.py
 """
-from sched.slack_estim import deduce_cfg2, update_taskattr_dict
+from offline.sched.slack_estim import deduce_cfg2, update_taskattr_dict
 
 
 def main():

@@ -2,10 +2,10 @@ from typing import Dict
 import warnings
 from task.task_cfg import gen_workloads
 from task.task_cfg import affinity_cfg
-from sched.offline_greedy import OfflinePackSimContext, push_task_into_bins_new
+from offline.sched.offline_greedy import OfflinePackSimContext, push_task_into_bins_new
 from task.task_agent import TaskInt
-from sched.scheduling_table import SchedulingTableInt
-from sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
+from offline.sched.scheduling_table import SchedulingTableInt
+from offline.sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
 from utils import build_path_old, get_case_path_str
 from global_var import *
 from utils import core_distr, vectorized_core_allocation
@@ -202,7 +202,7 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
 
     # Prepare binpack_cfg with var_dist_map and quantile
     def prepare_binpack_cfg(cfg, quantile, p_list, graph):
-        from sched.binpack_config import BinPackConfig
+        from offline.sched.binpack_config import BinPackConfig
         new_cfg_dict = dict(cfg)
         new_cfg_dict['var_dist_map'] = {p.task.name: graph.nodes[p.task.name]['var_dist'] for p in p_list}
         new_cfg_dict['quantile'] = quantile
@@ -240,8 +240,8 @@ def perform_bin_packing(args, glb_p_list, num_cores, bin_list, hyper_p,
                   f"Missing PIDs (first 10): {sorted(missing)[:10]}")
     
     elif args.binpack_cfg["algorithm"] == "guided":
-        from sched.global_sched_alloc import coleasing_alloc_cluster
-        from sched.offline_greedy.pre_alloc import ResourceInsufficientError
+        from offline.sched.global_sched_alloc import coleasing_alloc_cluster
+        from offline.sched.offline_greedy.pre_alloc import ResourceInsufficientError
 
         if not need_repack:
             # ========== Phase 1: full bin packing ==========

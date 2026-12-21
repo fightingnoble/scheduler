@@ -3,11 +3,11 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from task.task_agent import ProcessInt, ProcessBase
     from typing import List, Callable, Dict, Iterator
-    from model.lru import LRUCache
+    from offline.support.lru import LRUCache
 
 import numpy as np
 from global_var import *
-from sched.scheduling_table import SchedulingTableInt, get_freespace_features
+from offline.sched.scheduling_table import SchedulingTableInt, get_freespace_features
 
 # =============== Bin related functions ===============
 

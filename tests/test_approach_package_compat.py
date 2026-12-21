@@ -17,7 +17,7 @@ if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
 MODULES = ["approach_Eq", "approach_def", "approach_sched",
-           "approach_initiator", "approach_collector", "approach_sim", "approach_setup"]
+           "approach_initiator", "approach_collector", "approach_sim"]
 
 
 def _pkg(mod):
@@ -33,7 +33,7 @@ def test_public_symbols_available():
     from approach.approach_def import Acc_p, Sen_p, MyGraph, GlobalEvent_t
     from approach.approach_sched import PartitionConfig
     from approach.approach_sim import run_simulation
-    from approach.approach_setup import setup_benchmark
+    from approach_setup import setup_benchmark
     from approach.approach_collector import StatisticsCollector
     from approach.approach_Eq import set_time_unit, trasfer_realloc_as_task
     from approach.approach_initiator import instantiate_processors, get_partition_info

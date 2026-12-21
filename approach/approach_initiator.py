@@ -85,7 +85,7 @@ def get_partition_info(bin_list, graph:MyGraph, pid2name=None):
 
 def load_graph_from_json(json_path, time_norm_factor):
 
-    from task.task_cfg import load_json_graph_utils
+    from utils import load_json_graph_utils
     G = load_json_graph_utils(json_path)
     nodes = G.nodes
 

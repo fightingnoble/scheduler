@@ -12,9 +12,9 @@ if TYPE_CHECKING:
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
 from global_var import *
-from sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
+from offline.sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
 from approach.approach_Eq import SenVarDist
-from sched.ref_alloc_search import TaskConstraints
+from offline.sched.ref_alloc_search import TaskConstraints
 
 
 def decompose_dag_into_chains(dag:nx.DiGraph, start_node, end_node, with_src_sink=True)-> List[List[Any]]:

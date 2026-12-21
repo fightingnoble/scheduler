@@ -4,20 +4,20 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from task.task_agent import ProcessInt
     from typing import List, Dict
-    from sched.scheduling_table import SchedulingTableInt
+    from offline.sched.scheduling_table import SchedulingTableInt
 
 import math
 from collections import OrderedDict, defaultdict
 from global_var import *
 from model.performance import slack_comp
 
-from sched.bin_ops import new_bin, get_initlist_and_biniter
-from sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
-from sched.bin_ops import bin_iter_list
+from offline.sched.bin_ops import new_bin, get_initlist_and_biniter
+from offline.sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
+from offline.sched.bin_ops import bin_iter_list
 from networkx import DiGraph
 from functools import reduce
-from sched.slack_estim import get_chains
-from sched.binpack_config import BinPackConfig
+from offline.sched.slack_estim import get_chains
+from offline.sched.binpack_config import BinPackConfig
 
 # 默认配置实例（函数签名 fallback；实际运行时由 input_parser 从 JSON 加载）
 default_binpack_cfg = BinPackConfig()

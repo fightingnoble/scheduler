@@ -7,10 +7,10 @@ from utils import load_pickle
 from model.buffer import EventCache, TriggerCache
 from model.buffer import Data
 from model.message.Context_message import ContextMsg
-from model.message.data_pipe import DataPipe
+from offline.support.data_pipe import DataPipe
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt, Resource_model_int
+from offline.sched.scheduling_table import SchedulingTableInt, Resource_model_int
 
 def read_msg_queue(sched:Any, curr_t, msg_queue, ready_queue, throttle_list, inactive_list, active_list, 
                    running_queue, process_dict, bin_name, bin_id, res_cfg=None, budget_recoder=None,):

@@ -301,7 +301,7 @@ if __name__ == "__main__":
     # params = scheduler.get_parameters()
     # print("Optimized Parameters:", params)
 
-    from task.task_cfg import load_json_graph_utils
+    from utils import load_json_graph_utils
     from optimizer.scheduler_base import draw_computational_graph
     G = load_json_graph_utils('./cache/graph.json')
     max_plate_nesting = 1

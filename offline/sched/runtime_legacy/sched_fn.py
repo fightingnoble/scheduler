@@ -12,14 +12,14 @@ from functools import reduce
 from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer, Data
 from model.resource_agent import Resource_model_int
-from model.message.data_pipe import DataPipe, MsgDispatcher
-from model.streaming_processing.wartermark_strategy import WatermarkStrategy
+from offline.support.data_pipe import DataPipe, MsgDispatcher
+from offline.support.wartermark_strategy import WatermarkStrategy
 from model.performance import slack_comp
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt
-from sched.runtime_legacy.sched_utils import *
-from sched.runtime_legacy.state_trans import *
+from offline.sched.scheduling_table import SchedulingTableInt
+from offline.sched.runtime_legacy.sched_utils import *
+from offline.sched.runtime_legacy.state_trans import *
 
 
 def scheduler_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe, w_data_pipe:DataPipe, 

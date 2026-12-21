@@ -7,12 +7,12 @@ Recovery: git checkout archive/test_pipeline-20260612 -- sched/global_sched.py
 from typing import List, Dict
 import math
 from global_var import elim_nume_error
-from sched.scheduling_table import SchedulingTableInt
+from offline.sched.scheduling_table import SchedulingTableInt
 from task.task_agent import ProcessInt
-from sched.runtime_legacy.scheduler_agent import Scheduler
-from sched.global_sched_alloc import default_binpack_cfg
-from model.message.data_pipe import MsgDispatcher
-from model.message.data_pipe import DataPipe
+from offline.sched.runtime_legacy.scheduler_agent import Scheduler
+from offline.sched.global_sched_alloc import default_binpack_cfg
+from offline.support.data_pipe import MsgDispatcher
+from offline.support.data_pipe import DataPipe
 
 def test_mem_planner(
         bin_list: List[SchedulingTableInt], 

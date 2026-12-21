@@ -9,21 +9,21 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from task.task_agent import ProcessInt
     from typing import Any, List, Dict
-    from sched.scheduling_table import SchedulingTableInt
+    from offline.sched.scheduling_table import SchedulingTableInt
 
 from global_var import *
 from model.resource_agent import Resource_model_int
 from model.task_queue_agent import TaskQueue 
 from model.buffer import Buffer
-from model.streaming_processing.wartermark_strategy import WatermarkStrategy
-from model.message.data_pipe import DataPipe, MsgDispatcher, message_trigger_event_new
+from offline.support.wartermark_strategy import WatermarkStrategy
+from offline.support.data_pipe import DataPipe, MsgDispatcher, message_trigger_event_new
 
-from sched.runtime_legacy.state_trans import check_complete, check_miss, pendingToReady
-from sched.runtime_legacy.sched_utils import data_pipe_read
-from sched.offline_greedy.pre_alloc import glb_alloc_new2
-from sched.bin_ops import new_bin, get_initlist_and_biniter
+from offline.sched.runtime_legacy.state_trans import check_complete, check_miss, pendingToReady
+from offline.sched.runtime_legacy.sched_utils import data_pipe_read
+from offline.sched.offline_greedy.pre_alloc import glb_alloc_new2
+from offline.sched.bin_ops import new_bin, get_initlist_and_biniter
 
-from sched.binpack_config import BinPackConfig
+from offline.sched.binpack_config import BinPackConfig
 
 # 默认配置实例（函数签名 fallback；实际运行时由 input_parser 从 JSON 加载）
 default_binpack_cfg = BinPackConfig()

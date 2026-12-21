@@ -85,7 +85,7 @@ def create_test_args(policy: str, ratioA: float, ratioB: float, num_bins: int):
 
 def run_repack_test(policy: str, ratioA: float, ratioB: float, num_bins: int):
     """Run a single repack test and return diagnostic info."""
-    from approach.approach_setup import setup_benchmark
+    from approach_setup import setup_benchmark
     from approach.approach_Eq import set_time_unit
 
     # Set time unit and normalization factor

@@ -135,7 +135,7 @@ def _normalize_task_timing(graph, pid_to_name, packed_pids):
 
 def _run_pipeline_worker(scenario: str, output_root: Path):
     from approach.approach_Eq import set_time_unit
-    import approach.approach_setup as approach_setup
+    import approach_setup
 
     output_root.mkdir(parents=True, exist_ok=True)
     os.chdir(output_root)
@@ -251,17 +251,17 @@ def gurobi_preflight():
 def test_sim_main_and_offline_greedy_decoupled_from_scheduler_agent():
     import ast
 
-    sim_tree = ast.parse((REPO_ROOT / "sim_main.py").read_text(encoding="utf-8"))
+    sim_tree = ast.parse((REPO_ROOT / "offline" / "sim_main.py").read_text(encoding="utf-8"))
     bad_sim = []
     for node in ast.walk(sim_tree):
-        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("sched.runtime_legacy"):
+        if isinstance(node, ast.ImportFrom) and (node.module or "").startswith("offline.sched.runtime_legacy"):
             bad_sim.append(node.module)
         elif isinstance(node, ast.Import):
-            bad_sim.extend(a.name for a in node.names if a.name.startswith("sched.runtime_legacy"))
+            bad_sim.extend(a.name for a in node.names if a.name.startswith("offline.sched.runtime_legacy"))
     assert bad_sim == []
 
     bad_offline = []
-    for path in (REPO_ROOT / "sched" / "offline_greedy").glob("*.py"):
+    for path in (REPO_ROOT / "offline" / "sched" / "offline_greedy").glob("*.py"):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         for node in ast.walk(tree):
             if isinstance(node, ast.ImportFrom) and "scheduler_agent" in (node.module or ""):
@@ -283,7 +283,7 @@ def test_sim_main_and_offline_greedy_decoupled_from_scheduler_agent():
 def test_init_sched_components_binds_and_forwards_context(
     monkeypatch, algorithm, repack_mode, need_repack, expect_legacy
 ):
-    import sim_main
+    from offline import sim_main
 
     args = argparse.Namespace(timestepxus=1, binpack_cfg={"algorithm": algorithm, "repack_mode": repack_mode})
     sentinels = {name: object() for name in (

@@ -6,12 +6,12 @@
 
 | 要改什么 | 去哪里 |
 | --- | --- |
-| 端到端入口 / 离线装箱编排 | `main_approach.py`, `sim_main.py` |
+| 端到端入口 / 离线→在线桥接 | `main_approach.py`, `approach_setup.py`, `offline/sim_main.py` |
 | 事件驱动仿真、策略与统计 | `approach/` |
 | 执行后端协议与真实硬件适配器 | `approach/exec_backend.py`, `approach/hw_adapters.py` |
 | 接口规范（Spec）与实现方案 | `doc/spec/sim/execution_backend_interface.md`, `doc/dev/execution_backend_plan.md` |
-| 链级松弛与离线分箱（Split / 离线贪心） | `sched/slack_estim.py`, `sched/global_sched_alloc.py`, `sched/offline_greedy/`, `sched/scheduling_table.py`, `sched/packing_solver/` |
-| 旧逐-cycle 运行时（借用中） | `sched/runtime_legacy/` |
+| 链级松弛与离线分箱（Split / 离线贪心） | `offline/sched/slack_estim.py`, `offline/sched/global_sched_alloc.py`, `offline/sched/offline_greedy/`, `offline/sched/scheduling_table.py`, `offline/sched/packing_solver/` |
+| 旧逐-cycle 运行时 | `offline/sched/runtime_legacy/` |
 | DAG 与硬件/映射模型 | `task/`, `model/`, `mapper/` |
 | 实验脚本与标准工程校验 CLI | `scripts/motiv_exp_runner.py`, `scripts/abla_exp_runner.py`, `scripts/repo_check.py` |
 | 活跃测试与 B10 基线 | `tests/`（基线：`tests/fixtures/b10-binpack-behavior-baseline.json`） |
@@ -22,14 +22,14 @@
 1. **运行环境**：执行任何 Python 或测试前激活 `conda activate gurobi`（或使用 `~/miniconda3/envs/gurobi/bin/python`）。
 2. **目录与工作树边界**：
    - 保持 `~/git_repo/scheduler`（`test_pipeline`）和 `~/git_repo/scheduler-integration-20260612`（`master` 基线）原状。
-   - 根目录保持干净，临时输出放临时目录并在结束时清理；停用代码统一归入 `old/legacy_fragments/`。
+   - 根目录保持干净，临时输出放临时目录并在结束时清理；停用代码统一归入 `trash/`（git 跟踪），不要直接 `git rm`。
 3. **保护基线**：
    - 保持 `approach/approach_collector.py` 中 `plot_motiv_case1()` / `plot_motiv_case2()` 行为不变。
    - 保持 `tests/test_binpack_pipeline_contract.py` 的 Split/Repack 行为基线断言完整。
 4. **导入约定**：
    - 事件驱动模块统一用包路径 `from approach.approach_* import ...`。
-   - Split 直接从 `sched.global_sched_alloc` 导入；离线贪心（`scratch` 与 `repack_mode="greedy"`）归拢于 `sched.offline_greedy`，经 `OfflinePackSimContext` 与 `Scheduler` 解耦。
-   - 旧运行时已收拢为无环链路（`sched_utils` → `state_trans` → `sched_fn` → `scheduler_agent`），纯工具函数已并入 `sched.bin_ops`；旧函数直接从实际定义模块导入，避免借道 `scheduler_agent` 的通配导入。
+   - Split 直接从 `offline.sched.global_sched_alloc` 导入；离线贪心归拢于 `offline.sched.offline_greedy`，经 `OfflinePackSimContext` 与 `Scheduler` 解耦。
+   - 旧运行时已收拢为无环链路（`offline/sched/runtime_legacy/`：`sched_utils` → `state_trans` → `sched_fn` → `scheduler_agent`），纯工具函数已并入 `offline.sched.bin_ops`。
 5. **策略与 Repack 约束**：
    - 所有策略（含 `glb`）都需要 Step 1 `deduce_cfg2()` 计算单任务 deadline。
    - Repack 触发条件为 `ratioB != -1 and ratioA != ratioB`；模式由 `BinPackConfig.repack_mode`（`fixcore` | `greedy`，CLI `--repack_mode` 可覆盖）控制，默认 `fixcore`。

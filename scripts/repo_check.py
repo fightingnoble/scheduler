@@ -32,10 +32,10 @@ DEFAULT_DOCS = (
     "doc/spec/sim/execution_backend_interface.md",
 )
 KEY_MODULES = (
-    "sched/global_sched_alloc.py",
-    "sched/offline_greedy/repack.py",
-    "sched/bin_list_utils.py",
-    "sim_main.py",
+    "offline/sched/global_sched_alloc.py",
+    "offline/sched/offline_greedy/repack.py",
+    "offline/sched/bin_list_utils.py",
+    "offline/sim_main.py",
     "approach/approach_def.py",
 )
 E2E_CONFIGS = (
@@ -93,7 +93,7 @@ def cmd_deps(_args: argparse.Namespace) -> int:
     print(f"TOTAL_EDGES={total_edges}")
     for mod in KEY_MODULES:
         if mod in edges:
-            legacy_out = sorted(t for t in edges[mod] if t.startswith("sched/runtime_legacy/"))
+            legacy_out = sorted(t for t in edges[mod] if t.startswith("offline/sched/runtime_legacy/"))
             print(f"{mod}: out={len(edges[mod])}, legacy_out={len(legacy_out)}")
     seen: set[tuple[str, str]] = set()
     bidir: list[tuple[str, str]] = []

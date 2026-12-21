@@ -11,13 +11,13 @@ import pytest
 def modules():
     # Keep solver, workload generation, plots and profiling out of these tests.
     stubs = {name: Mock() for name in (
-        "task.task_cfg", "sched.global_sched_alloc", "sched.bin_list_utils",
+        "task.task_cfg", "offline.sched.global_sched_alloc", "offline.sched.bin_list_utils",
         "model.message.Context_message", "utils",
     )}
     with patch.dict(sys.modules, stubs):
-        import sim_main
-        from sched import bin_ops
-        from sched.offline_greedy import pre_alloc
+        from offline import sim_main
+        from offline.sched import bin_ops
+        from offline.sched.offline_greedy import pre_alloc
         yield SimpleNamespace(sim=sim_main, bins=bin_ops, alloc=pre_alloc)
 
 
@@ -131,7 +131,7 @@ def test_a6_slack_uses_quantized_window(modules):
 
 
 def test_offline_pack_sim_context_replaces_scheduler(modules):
-    from sched.offline_greedy import OfflinePackSimContext
+    from offline.sched.offline_greedy import OfflinePackSimContext
 
     args = SimpleNamespace(exec_var_en=False, exec_var_para=None, seed=0,
                            forbid_miss=False, jitter_sim_para=None)

@@ -7,13 +7,13 @@ from model.buffer import Buffer
 from model.resource_agent import Resource_model_int
 from model.event_gen.e2e_latency import jitter_gen_biside
 from model.task_queue_agent import TaskQueue 
-from model.lru import LRUCache
-from model.message.data_pipe import DataPipe, MsgDispatcher
+from offline.support.lru import LRUCache
+from offline.support.data_pipe import DataPipe, MsgDispatcher
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt
-from sched.runtime_legacy.sched_utils import Monitor
-from sched.runtime_legacy.sched_fn import *
+from offline.sched.scheduling_table import SchedulingTableInt
+from offline.sched.runtime_legacy.sched_utils import Monitor
+from offline.sched.runtime_legacy.sched_fn import *
 from collections import defaultdict
 
 class Scheduler(object): 

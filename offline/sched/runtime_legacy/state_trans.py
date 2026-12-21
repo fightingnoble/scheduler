@@ -8,15 +8,15 @@ from collections import defaultdict
 from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer, Data
 from model.task_queue_agent import TaskQueue 
-from model.message.data_pipe import MsgDispatcher
+from offline.support.data_pipe import MsgDispatcher
 from model.message.Context_message import ContextMsg
-from model.message.data_pipe import DataPipe
-from model.streaming_processing.wartermark_strategy import WatermarkStrategy
+from offline.support.data_pipe import DataPipe
+from offline.support.wartermark_strategy import WatermarkStrategy
 
 from task.task_agent import ProcessInt
-from sched.scheduling_table import SchedulingTableInt
-from sched.runtime_legacy.sched_utils import init_event
-from sched.bin_ops import get_rsc_2b_released
+from offline.sched.scheduling_table import SchedulingTableInt
+from offline.sched.runtime_legacy.sched_utils import init_event
+from offline.sched.bin_ops import get_rsc_2b_released
 
 
 

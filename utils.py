@@ -143,7 +143,7 @@ def input_parser():
     binpack_cfg_dict = json.load(open(os.path.join(cfg_dir, args.bin_pack_cfg), "r"))
     binpack_cfg_dict.update(args.bin_pack_para)
     
-    from sched.binpack_config import BinPackConfig
+    from offline.sched.binpack_config import BinPackConfig
     args.binpack_cfg = BinPackConfig(binpack_cfg_dict)
     if args.repack_mode is not None:
         args.binpack_cfg["repack_mode"] = args.repack_mode
@@ -399,3 +399,70 @@ def vectorized_core_allocation(bin_list: List, target_total_cores: int):
             
     assert sum(b.num_resources for b in bin_list) == target_total_cores, \
         f"Allocation failed: got {sum(b.num_resources for b in bin_list)}, expected {target_total_cores}"
+
+
+# =============== Graph JSON IO (moved from task/task_cfg.py) ===============
+
+def export_json_graph_utils(G, fn:str):
+    from networkx.readwrite import json_graph
+    import json
+    import numpy as np
+    
+    class GraphJSONEncoder(json.JSONEncoder):
+        """自定义JSON编码器，处理NetworkX图中的特殊对象"""
+        def default(self, obj):
+            # 处理自定义分布对象
+            if hasattr(obj, 'to_dict'):
+                return obj.to_dict()
+            # 处理numpy数组
+            elif isinstance(obj, np.ndarray):
+                return obj.tolist()
+            # 处理numpy数值类型
+            elif isinstance(obj, (np.integer, np.floating)):
+                return obj.item()
+            # 处理numpy bool类型
+            elif isinstance(obj, np.bool_):
+                return bool(obj)
+            # 处理其他不可序列化的对象
+            elif hasattr(obj, '__dict__'):
+                return obj.__dict__
+            return super().default(obj)
+    
+    data = json_graph.node_link_data(G)  # 提取节点和边数据
+    with open(fn if fn.endswith(".json") else fn + ".json", "w", encoding='utf-8') as f:
+        json.dump(data, f, cls=GraphJSONEncoder, ensure_ascii=False, indent=2)
+
+def load_json_graph_utils(f:str):
+    from networkx.readwrite import json_graph
+    import json
+    
+    def restore_distributions(obj):
+        """递归恢复分布对象"""
+        if isinstance(obj, dict):
+            # 检查是否是分布对象
+            if '__dist_type__' in obj:
+                # 导入分布恢复函数
+                try:
+                    from approach.approach_Eq import dist_from_dict
+                    return dist_from_dict(obj.copy())  # 使用副本避免修改原数据
+                except ImportError:
+                    print("警告: 无法导入dist_from_dict函数，分布对象将保持为字典格式")
+                    return obj
+            else:
+                # 递归处理字典中的其他值
+                return {k: restore_distributions(v) for k, v in obj.items()}
+        elif isinstance(obj, list):
+            # 递归处理列表
+            return [restore_distributions(item) for item in obj]
+        else:
+            # 其他类型直接返回
+            return obj
+    
+    with open(f, "r", encoding='utf-8') as file:
+        data = json.load(file)
+    
+    # 恢复分布对象
+    data = restore_distributions(data)
+    
+    G = json_graph.node_link_graph(data, directed=True)  # 导入节点和边数据
+    return G

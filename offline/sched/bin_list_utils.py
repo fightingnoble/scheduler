@@ -1,4 +1,4 @@
-from sched.scheduling_table import SchedulingTableInt
+from offline.sched.scheduling_table import SchedulingTableInt
 
 from typing import List, Dict
 

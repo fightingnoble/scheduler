@@ -5,7 +5,7 @@
 """
 from typing import List
 
-from sched.scheduling_table import SchedulingTableInt
+from offline.sched.scheduling_table import SchedulingTableInt
 from task.task_agent import TaskInt
 
 

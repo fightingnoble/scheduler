@@ -19,8 +19,8 @@ from model.resource_agent import DDL_reservation, RT_reservation, dummy_reservat
 from model.event_gen.e2e_latency import jitter_gen_biside
 from model.performance import slack_comp
 from approach.approach_Eq import AccVarDist, SenVarDist, Variation
-from sched.ref_alloc_search import find_legal
-from sched.ref_alloc_search import TaskConstraints
+from offline.sched.ref_alloc_search import find_legal
+from offline.sched.ref_alloc_search import TaskConstraints
 
 # preemptable?/able to preempt others
 scheduling_attr = {
