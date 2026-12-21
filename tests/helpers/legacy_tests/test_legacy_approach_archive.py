@@ -57,7 +57,7 @@ def test_archive_layout_and_exact_source(baseline):
 def test_archived_helper_import_is_silent(tmp_path):
     probe = """
 import old.approach_util33 as helper
-from example import bm4
+from cfgs.graphs import bm4
 assert helper.MyGraph.__module__ == "old.approach_util33"
 assert helper.Acc_p.__module__ == "old.approach_util33"
 assert helper.Sen_p.__module__ == "old.approach_util33"

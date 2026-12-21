@@ -15,7 +15,7 @@ from global_var import BW_DRAM
 from model.noc import NoC_model, ideal_model
 from model.performance import cal_lat, slack_comp
 from model.resource_agent import Resource_model_int
-from mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from model.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 @dataclass

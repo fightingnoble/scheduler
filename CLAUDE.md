@@ -12,7 +12,7 @@
 | 接口规范（Spec）与实现方案 | `doc/spec/sim/execution_backend_interface.md`, `doc/dev/execution_backend_plan.md` |
 | 链级松弛与离线分箱（Split / 离线贪心） | `offline/sched/slack_estim.py`, `offline/sched/global_sched_alloc.py`, `offline/sched/offline_greedy/`, `offline/sched/scheduling_table.py`, `offline/sched/packing_solver/` |
 | 旧逐-cycle 运行时 | `offline/sched/runtime_legacy/` |
-| DAG 与硬件/映射模型 | `offline/task/`, `model/`, `mapper/` |
+| DAG 与硬件/映射模型 | `offline/task/`, `model/`（含 `mapper/`） |
 | 实验脚本与标准工程校验 CLI | `scripts/motiv_exp_runner.py`, `scripts/abla_exp_runner.py`, `scripts/repo_check.py` |
 | 活跃测试与 B10 基线 | `tests/`（基线：`tests/fixtures/b10-binpack-behavior-baseline.json`） |
 | 归档旧代码与碎片测试 | `old/legacy_fragments/`, `old/misc_artifacts/`, `tests/helpers/` |

@@ -1,6 +1,6 @@
 """Characterization tests for the approved B24 mapper helper separation."""
 import contextlib,io,json,inspect,pickle,base64
-from mapper import mem_planner as m
+from model.mapper import mem_planner as m
 def blocks(rows):
  return [m.Block(*x) for x in rows]
 def state(mapper, contention, graph, sparse, work):
@@ -194,8 +194,8 @@ assert hints['mapper'] == Optional[m.MemMap]
 assert get_type_hints(unused.sort_fn_conflict_s_r)['x'] is m.Block
 """
     for order in [
-        "from mapper import mem_planner as m\nfrom mapper import mem_planner_old as old, mem_planner_unused as unused\n",
-        "from mapper import mem_planner_old as old, mem_planner_unused as unused\nfrom mapper import mem_planner as m\n",
+        "from model.mapper import mem_planner as m\nfrom mapper import mem_planner_old as old, mem_planner_unused as unused\n",
+        "from mapper import mem_planner_old as old, mem_planner_unused as unused\nfrom model.mapper import mem_planner as m\n",
     ]:
         fresh(order + check)
 

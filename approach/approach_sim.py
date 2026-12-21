@@ -154,7 +154,7 @@ if __name__ == "__main__":
     graph_json_pth = './cache/coalescing_scan/n_bins_max/x1_0.1s_rda-99.00%(S)_ignore/graph_x1_0.1s.json'
 
     if args.case == "case1":
-        from example.bm4 import *
+        from cfgs.graphs.bm4 import *
         policy = "pglb"
         G = MyGraph(
             task_graph_srcs, task_graph_ops, task_graph_sinks, 
