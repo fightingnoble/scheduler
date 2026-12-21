@@ -104,7 +104,7 @@ def run_main_approach_inproc(args_dict: Dict[str, Any], dry_run: bool = False):
     # 固定附加参数
     argv = [
         'main_approach.py',
-        '--profiling_filename', 'profiling/profiling_light.csv',
+        '--profiling_filename', 'cfgs/profiling/profiling_light.csv',
         '--gen_benchmark',
     ]
     for key, value in args_dict.items():

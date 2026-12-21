@@ -13,7 +13,7 @@
     "exec_t_comp_ratioA": 0.7,
     "n_p": 2,
     "num_bins": 2,
-    "profiling_filename": "profiling/profiling_light.csv",
+    "profiling_filename": "cfgs/profiling/profiling_light.csv",
     "seed": 42
   },
   "scenarios": {

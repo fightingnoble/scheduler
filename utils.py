@@ -99,7 +99,7 @@ def input_parser():
     parser.add_argument("--exec_t_comp_ratioA", default=0.95, type=float, help="temporal ratio")
     parser.add_argument("--exec_t_comp_ratioB", default=-1, type=float, help="temporal ratio")
     
-    parser.add_argument("--profiling_filename", type=str, default="profiling/profiling_light.csv", help="profiling filename")
+    parser.add_argument("--profiling_filename", type=str, default="cfgs/profiling/profiling_light.csv", help="profiling filename")
     parser.add_argument("--lateness_mode", type=str, default="ignore", help="lateness mode")
     # parser.add_argument("--lateness_threshold", type=float, default=0.0, help="lateness threshold")
     # parser.add_argument("--cbs_en", default=False, action="store_true", help="enable cbs")
@@ -193,7 +193,7 @@ def get_cfg_n(args):
         }
     para_scan_group1 = {"aux_scale_factor": args.aux_scale_factor, "e2e_latency": args.e2e_latency}
     if not args.gen_benchmark:
-        if args.profiling_filename == "profiling/profiling.csv":
+        if args.profiling_filename == "cfgs/profiling/profiling.csv":
             cfg_n = "heavy"
         else:
             cfg_n = args.profiling_filename.split(".")[-2].split("_")[-1] 

@@ -33,7 +33,7 @@ python scripts/repo_check.py links
 | 离线时空分配 | `sched/` | 链级松弛分配、Split（`global_sched_alloc.py`）、离线贪心（`sched/offline_greedy/`）、调度表与求解器 |
 | 旧逐-cycle 运行时 | `sched/runtime_legacy/` | 历史运行时组件；仅 scratch 与非 fixcore 离线装箱路径借用其部分状态与辅助函数 |
 | 任务与硬件模型 | `task/`, `model/`, `mapper/`, `tile_2d_mesh_mapper_fixed.py` | DAG 负载建模，以及 NoC、缓冲、内存规划与 2D Mesh（`optimizer/` 已归档至 `old/legacy_fragments/`） |
-| 实验、工具与测试 | `scripts/`, `cfgs/`, `profiling/`, `tests/` | 实验 runner、标准校验 CLI `repo_check.py`、活跃测试与 B10 基线 |
+| 实验、输入与测试 | `scripts/`, `cfgs/`（含 `profiling/`、`graphs/`）, `tests/` | 实验 runner、统一仿真输入与配置、标准校验 CLI `repo_check.py`、活跃测试与 B10 基线 |
 | 归档与历史 | `old/`, `tests/helpers/` | 已停用旧入口、微碎片（`old/legacy_fragments/`）、调试输出与非自动收集历史测试 |
 
 ## 文档导航

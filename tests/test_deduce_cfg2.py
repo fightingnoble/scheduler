@@ -12,7 +12,7 @@ def main():
     import numpy as np 
     parser = argparse.ArgumentParser()
     parser.add_argument("--verbose", action="store_true", help="verbose")
-    parser.add_argument("--profiling_filename", type=str, default="profiling/profiling.csv", help="profiling filename") 
+    parser.add_argument("--profiling_filename", type=str, default="cfgs/profiling/profiling.csv", help="profiling filename") 
     parser.add_argument("--e2e_latency", type=float, default=0.09, help="e2e latency")
     # parser.add_argument("--freq", type=float, default=10, help="frequency")
     parser.add_argument("--exec_t_comp_ratioA", default=0.05, type=float, help="temporal ratio")

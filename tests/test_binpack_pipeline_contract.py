@@ -49,7 +49,7 @@ def _build_pipeline_args(output_root: Path, scenario: str):
         "--bin_pack_cfg",
         str(REPO_ROOT / "cfgs/Bp_guided.json"),
         "--profiling_filename",
-        str(REPO_ROOT / "profiling/profiling_light.csv"),
+        str(REPO_ROOT / "cfgs/profiling/profiling_light.csv"),
         "--G_decomp_mode",
         "full",
         "--num_bins",

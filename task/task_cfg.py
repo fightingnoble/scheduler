@@ -18,7 +18,7 @@ from approach.approach_Eq import init_var_dist
 
 # 'ID', 'Task (chain) names', 'Flops on path (G)', 'Expected Latency (ms)', 'T release (ms)', 'Freq.', 'DDL (ms)', 'Cores/Req.', 
 # 'Throuput factor (Spat.)', 'Thread factor (S)', 'Min required cores', 'Timing_flag', 'Max required Cores', 'RDA./Req.', 'Resource Type', 'Pre-assigned', 'Priority'
-from task.load_cfg.loadA import task_graph_srcs, task_graph_ops, task_graph_sinks, affinity_cfg, task_sink_attr, task_src_attr, pre_assign_priority
+from cfgs.graphs.loadA import task_graph_srcs, task_graph_ops, task_graph_sinks, affinity_cfg, task_sink_attr, task_src_attr, pre_assign_priority
 # from task.load_cfg.load_chain import *
 
 
@@ -323,7 +323,7 @@ def load_json_graph_utils(f:str):
     G = json_graph.node_link_graph(data, directed=True)  # 导入节点和边数据
     return G
     
-def creat_physical_graph(logical_graph_nx:nx.DiGraph, f_gcd:int, profiling_filename:str="profiling/profiling.csv", 
+def creat_physical_graph(logical_graph_nx:nx.DiGraph, f_gcd:int, profiling_filename:str="cfgs/profiling/profiling.csv", 
                          taskattr_dict:Union[Dict[str, TaskIntAttr], None]=None, mode="manual"):
     """
     Physical Graph:
@@ -489,7 +489,7 @@ def creat_physical_graph(logical_graph_nx:nx.DiGraph, f_gcd:int, profiling_filen
 
     return physical_graph_nx
 
-def load_taskint(profiling_filename:str="profiling/profiling.csv", 
+def load_taskint(profiling_filename:str="cfgs/profiling/profiling.csv", 
                  freq_div_en:bool=True, thread_scaling_en:bool=True, 
                  plot:bool = False, verbose: bool = False) -> Dict[str, TaskInt]:
 
@@ -604,7 +604,7 @@ def load_taskint(profiling_filename:str="profiling/profiling.csv",
     return task_dict, f_gcd
 
 
-def load_taskattrib(profiling_filename:str="profiling/profiling.csv",
+def load_taskattrib(profiling_filename:str="cfgs/profiling/profiling.csv",
                     mode:str = "manual",
                     verbose: bool = False) -> Dict[str, TaskIntAttr]:
     assert mode in ["manual", "full"] 
@@ -1038,7 +1038,7 @@ def init_affinity(
 
 def redist_ert_dll(taskJobs:Union[Dict[str, Union[TaskInt,ProcessInt]], List[Union[TaskInt,ProcessInt]]],
         logical_graph_nx:nx.DiGraph=None, exec_t_comp_ratioA=0, temporal_abs_en=0, 
-        comm_compen_en=False, profiling_filename:str="profiling/profiling.csv", verbose=False):
+        comm_compen_en=False, profiling_filename:str="cfgs/profiling/profiling.csv", verbose=False):
 
     df:pd.DataFrame = pd.read_csv(profiling_filename, sep=",", index_col=0) 
     comp_time: Dict[str, float] = {task_n:df.loc[task_n, "Expected Latency (ms)"]/1000 for task_n in df.T}
@@ -1114,10 +1114,10 @@ if __name__ == "__main__":
     parser.add_argument("--plot", action="store_true", help="plot the task timeline")
     parser.add_argument("--bin_pack", action="store_true", help="plot the task timeline")
     parser.add_argument("--test_all", default=False, help="test all the task")
-    parser.add_argument("--profiling_filename", type=str, default="profiling/profiling.csv", help="profiling filename")
+    parser.add_argument("--profiling_filename", type=str, default="cfgs/profiling/profiling.csv", help="profiling filename")
     args = parser.parse_args() 
 
-    if args.profiling_filename == "profiling/profiling.csv":
+    if args.profiling_filename == "cfgs/profiling/profiling.csv":
         cfg_n = "heavy"
     else:
         cfg_n = args.profiling_filename.split(".")[-2].split("_")[-1]
