@@ -6,11 +6,11 @@ from collections import defaultdict
 from typing import Any, Dict, List, Tuple
 
 from global_var import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
-from modeling.buffer import Buffer
+from modeling.hardware.buffer import Buffer
 from modeling.event_gen.e2e_latency import jitter_gen_biside
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
-from modeling.resource_agent import Resource_model_int
+from modeling.hardware.resource_agent import Resource_model_int
 from offline.support.task_queue_agent import TaskQueue
 from offline.sched.scheduling_table import SchedulingTableInt
 

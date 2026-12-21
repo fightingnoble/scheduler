@@ -14,7 +14,7 @@ from offline.support.task_queue_agent import TaskQueue
 from offline.task.task_agent import ProcessInt
 from offline.task.graph_scaling import build_node_relationship
 from offline.sched.slack_estim import deduce_cfg2, deduce_flops_ModelSum, deduce_flops_ModelSumMax, deduce_equiv_core, update_taskattr_dict
-from approach.approach_Eq import init_var_dist
+from modeling.hardware.approach_Eq import init_var_dist
 
 # 'ID', 'Task (chain) names', 'Flops on path (G)', 'Expected Latency (ms)', 'T release (ms)', 'Freq.', 'DDL (ms)', 'Cores/Req.', 
 # 'Throuput factor (Spat.)', 'Thread factor (S)', 'Min required cores', 'Timing_flag', 'Max required Cores', 'RDA./Req.', 'Resource Type', 'Pre-assigned', 'Priority'

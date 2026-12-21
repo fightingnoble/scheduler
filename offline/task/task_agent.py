@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 import warnings
 
 if TYPE_CHECKING:
-    from modeling.buffer import Buffer, EventCache, TriggerCache
-    from modeling.buffer import Data
+    from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
+    from modeling.hardware.buffer import Data
 
 from dataclasses import dataclass, field, InitVar, asdict
 import bisect
@@ -15,10 +15,10 @@ import math
 
 from global_var import *
 from offline.support.Context_message import ContextMsg
-from modeling.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
+from modeling.hardware.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
 from modeling.event_gen.e2e_latency import jitter_gen_biside
-from modeling.performance import slack_comp
-from approach.approach_Eq import AccVarDist, SenVarDist, Variation
+from modeling.hardware.performance import slack_comp
+from modeling.hardware.approach_Eq import AccVarDist, SenVarDist, Variation
 from offline.sched.ref_alloc_search import find_legal
 from offline.sched.ref_alloc_search import TaskConstraints
 

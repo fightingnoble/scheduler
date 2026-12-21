@@ -9,7 +9,7 @@ if TYPE_CHECKING:
 import math
 from collections import OrderedDict, defaultdict
 from global_var import *
-from modeling.performance import slack_comp
+from modeling.hardware.performance import slack_comp
 
 from offline.sched.bin_ops import new_bin, get_initlist_and_biniter
 from offline.sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D

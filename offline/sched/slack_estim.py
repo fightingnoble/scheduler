@@ -5,7 +5,7 @@ import numpy as np
 import networkx as nx
 import re 
 import matplotlib.pyplot as plt
-from approach.approach_Eq import Variation
+from modeling.hardware.approach_Eq import Variation
 
 if TYPE_CHECKING:
     from offline.task.task_agent import TaskBase, ProcessBase, TaskIntAttr, ProcessInt, TaskInt
@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 from typing import List, Any, Dict, Tuple, Union
 from global_var import *
 from offline.sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
-from approach.approach_Eq import SenVarDist
+from modeling.hardware.approach_Eq import SenVarDist
 from offline.sched.ref_alloc_search import TaskConstraints
 
 

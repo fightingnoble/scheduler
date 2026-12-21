@@ -8,7 +8,7 @@ from utils import elim_nume_error
 
 import numpy as np
 import time
-from .approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
+from modeling.hardware.approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
 import re
 
 

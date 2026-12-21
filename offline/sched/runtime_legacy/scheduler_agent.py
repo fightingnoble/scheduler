@@ -2,9 +2,9 @@ from typing import Dict, List, Tuple
 from queue import Queue
 from global_var import *
 
-from modeling.buffer import Buffer, EventCache, TriggerCache
-from modeling.buffer import Buffer
-from modeling.resource_agent import Resource_model_int
+from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
+from modeling.hardware.buffer import Buffer
+from modeling.hardware.resource_agent import Resource_model_int
 from modeling.event_gen.e2e_latency import jitter_gen_biside
 from offline.support.task_queue_agent import TaskQueue 
 from offline.support.lru import LRUCache

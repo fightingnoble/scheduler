@@ -7,12 +7,12 @@ from unittest.mock import Mock
 
 import pytest
 
-from approach.approach_Eq import (
+from modeling.hardware.approach_Eq import (
     sim_comp_time,
     trasfer_realloc_as_task,
     update_task_progress,
 )
-from approach.exec_backend import (
+from modeling.hardware.exec_backend import (
     CommBackend,
     CommEventQueue,
     CommTransfer,

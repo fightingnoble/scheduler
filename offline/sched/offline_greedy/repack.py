@@ -12,9 +12,9 @@ if TYPE_CHECKING:
     from offline.sched.scheduling_table import SchedulingTableInt
 
 from global_var import *
-from modeling.resource_agent import Resource_model_int
+from modeling.hardware.resource_agent import Resource_model_int
 from offline.support.task_queue_agent import TaskQueue 
-from modeling.buffer import Buffer
+from modeling.hardware.buffer import Buffer
 from offline.support.wartermark_strategy import WatermarkStrategy
 from offline.support.data_pipe import DataPipe, MsgDispatcher, message_trigger_event_new
 

@@ -4,8 +4,8 @@ from typing import Any, Dict, List, Optional, Union
 from global_var import *
 from utils import load_pickle
 
-from modeling.buffer import EventCache, TriggerCache
-from modeling.buffer import Data
+from modeling.hardware.buffer import EventCache, TriggerCache
+from modeling.hardware.buffer import Data
 from offline.support.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
 

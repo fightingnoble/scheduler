@@ -7,7 +7,7 @@ sys.path.insert(0, str(REPO_ROOT))
 from approach.approach_initiator import instantiate_processors, instantiate_mygraph_from_json
 from approach.approach_sched import PartitionConfig
 from approach.approach_sim import run_simulation
-from approach.approach_Eq import set_time_unit, trasfer_realloc_as_task
+from modeling.hardware.approach_Eq import set_time_unit, trasfer_realloc_as_task
 from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, FLOPS_PER_CORE
 from approach.approach_def import set_verbose_output
 
@@ -33,7 +33,7 @@ partition_cfg = PartitionConfig(
 )
 
 # 创建事件
-from approach.approach_Eq import elim_nume_error
+from modeling.hardware.approach_Eq import elim_nume_error
 event_t = set()
 for node in [n_ for n_ in G.logical_graph.nodes if G.logical_graph.nodes[n_]['type'] == 'src']:
     t = elim_nume_error(G.logical_graph.nodes[node]['offset'])

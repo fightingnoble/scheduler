@@ -3,7 +3,7 @@ import typing
 from global_var import *
 from typing import Dict, List, Tuple, Union, Any, OrderedDict
 from modeling.event_gen.e2e_latency import exp_jitter
-from modeling.performance import slack_comp
+from modeling.hardware.performance import slack_comp
 from functools import reduce
 
 class RscMapInt(OrderedDict[int, Tuple[int, ...]]): 

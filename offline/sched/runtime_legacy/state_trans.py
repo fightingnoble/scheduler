@@ -5,8 +5,8 @@ from typing import Any, Dict, List, Tuple
 from global_var import *
 from collections import defaultdict
 
-from modeling.buffer import Buffer, EventCache, TriggerCache
-from modeling.buffer import Buffer, Data
+from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
+from modeling.hardware.buffer import Buffer, Data
 from offline.support.task_queue_agent import TaskQueue 
 from offline.support.data_pipe import MsgDispatcher
 from offline.support.Context_message import ContextMsg

@@ -16,7 +16,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-MODULES = ["approach_Eq", "approach_def", "approach_sched",
+MODULES = ["approach_def", "approach_sched",
            "approach_initiator", "approach_collector", "approach_sim"]
 
 
@@ -35,7 +35,7 @@ def test_public_symbols_available():
     from approach.approach_sim import run_simulation
     from approach_setup import setup_benchmark
     from approach.approach_collector import StatisticsCollector
-    from approach.approach_Eq import set_time_unit, trasfer_realloc_as_task
+    from modeling.hardware.approach_Eq import set_time_unit, trasfer_realloc_as_task
     from approach.approach_initiator import instantiate_processors, get_partition_info
     assert callable(setup_benchmark) and callable(run_simulation)
 
@@ -66,7 +66,7 @@ def test_package_init_lazy():
 
 
 def test_pickle_roundtrip_package_path():
-    from approach.approach_Eq import set_time_unit
+    from modeling.hardware.approach_Eq import set_time_unit
     from approach.approach_def import Acc_p
     assert pickle.loads(pickle.dumps(set_time_unit)) is set_time_unit
     assert pickle.loads(pickle.dumps(Acc_p)) is Acc_p

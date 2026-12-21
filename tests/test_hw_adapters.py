@@ -4,17 +4,17 @@ from unittest.mock import Mock
 
 import pytest
 
-from approach.exec_backend import (
+from modeling.hardware.exec_backend import (
     CommBackend, CommEventQueue, ExecutionBackend, PlacementMemoryHook,
     ReallocContext, ReallocOverheadBackend,
 )
-from approach.hw_adapters import (
+from modeling.hardware.hw_adapters import (
     BufferMemoryHook, CompositeHardwareBackend, MeshReallocAdapter, NoCCommAdapter,
 )
 from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
-from modeling.buffer import Buffer, Data, LifeTimeModel
-from modeling.noc import aggregate_model, ideal_model
-from modeling.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from modeling.hardware.buffer import Buffer, Data, LifeTimeModel
+from modeling.hardware.noc import aggregate_model, ideal_model
+from modeling.hardware.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 def test_aggregate_drains_from_last_absolute_timestamp():
@@ -69,7 +69,7 @@ def test_buffer_reclaims_every_evicted_byte(verbose):
 
 
 def test_mem_map_split_merge_and_fit_indices():
-    from modeling.mapper.mem_planner import Block, MemMap
+    from modeling.hardware.mapper.mem_planner import Block, MemMap
 
     mem = MemMap(30)
     mem.alloc(0, 2, 3, 0)
@@ -125,8 +125,8 @@ def test_mesh_prices_actual_changes_and_checks_memory():
 
 
 def test_performance_compute_adapter_matches_predict_and_advance():
-    from approach.exec_backend import ComputeBackend, TaskExecSpec, TaskExecState
-    from approach.hw_adapters import PerformanceComputeAdapter, create_execution_backend
+    from modeling.hardware.exec_backend import ComputeBackend, TaskExecSpec, TaskExecState
+    from modeling.hardware.hw_adapters import PerformanceComputeAdapter, create_execution_backend
 
     spec = TaskExecSpec(task_id="t0", flops=10.0, exp_io_t=0.25)
     state = TaskExecState(remaining_load=10.0, remaining_io_t=0.25)
@@ -152,3 +152,42 @@ def test_performance_compute_adapter_matches_predict_and_advance():
     with pytest.raises(ValueError):
         create_execution_backend("unknown")
 
+
+
+def test_performance_compute_adapter_split_step_matches_single_step():
+    from modeling.hardware.exec_backend import TaskExecSpec, TaskExecState
+    from modeling.hardware.hw_adapters import PerformanceComputeAdapter
+
+    spec = TaskExecSpec(task_id="t_split", flops=10.0, exp_io_t=0.5)
+    init = TaskExecState(remaining_load=10.0, remaining_io_t=0.5)
+    adapter = PerformanceComputeAdapter(var_sl=0.2, var_ld=1.5, lat_jitter=0.4, exec_var_en=False)
+
+    total = adapter.predict_next_completion(spec, 2, 2.5, init)
+    # Split across: inside overhead (0.15) -> overhead->io (0.55) -> io->compute (1.2) -> rest
+    steps = [0.15, 0.55, 1.2]
+    state = init
+    consumed = 0.0
+    for dt in steps:
+        res = adapter.advance(spec, 2, 2.5, dt, state)
+        assert not res.finished
+        consumed += res.consumed_load
+        state = res.state
+        rem_pred = adapter.predict_next_completion(spec, 2, 2.5, state)
+        assert rem_pred == pytest.approx(total - (init_elapsed := (total - rem_pred)))
+
+    # First step stays purely inside one-shot lat_jitter
+    s1 = adapter.advance(spec, 2, 2.5, 0.15, init)
+    assert s1.consumed_load == 0.0
+    assert s1.state.remaining_overhead_t == pytest.approx(0.25)
+    assert adapter.predict_next_completion(spec, 2, 2.5, s1.state) == pytest.approx(total - 0.15)
+
+    single = adapter.advance(spec, 2, 2.5, sum(steps), init)
+    assert state.remaining_load == pytest.approx(single.state.remaining_load, abs=1e-12)
+    assert state.remaining_io_t == pytest.approx(single.state.remaining_io_t, abs=1e-12)
+    assert state.remaining_overhead_t == pytest.approx(0.0, abs=1e-12)
+    assert consumed == pytest.approx(single.consumed_load, abs=1e-12)
+
+    final_dt = total - sum(steps)
+    done = adapter.advance(spec, 2, 2.5, final_dt, state)
+    assert done.finished
+    assert consumed + done.consumed_load == pytest.approx(spec.flops, abs=1e-12)

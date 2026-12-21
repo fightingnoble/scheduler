@@ -4,7 +4,7 @@ from gurobipy import GRB, quicksum
 from utils import time_cnt
 from global_var import FLOPS_PER_CORE, elim_nume_error, flop1n_error_tol_abs, time1n_error_tol_abs
 # Import necessary distribution classes
-from approach.approach_Eq import SenVarDist, AccVarDist, Variation
+from modeling.hardware.approach_Eq import SenVarDist, AccVarDist, Variation
 from offline.sched.ref_alloc_search import TaskConstraints
 
 from offline.sched.ref_alloc_search import find_legal

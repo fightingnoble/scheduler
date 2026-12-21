@@ -442,7 +442,7 @@ def load_json_graph_utils(f:str):
             if '__dist_type__' in obj:
                 # 导入分布恢复函数
                 try:
-                    from approach.approach_Eq import dist_from_dict
+                    from modeling.hardware.approach_Eq import dist_from_dict
                     return dist_from_dict(obj.copy())  # 使用副本避免修改原数据
                 except ImportError:
                     print("警告: 无法导入dist_from_dict函数，分布对象将保持为字典格式")

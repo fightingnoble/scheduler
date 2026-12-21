@@ -6,16 +6,16 @@ import math
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Sequence, cast
 
-from approach.exec_backend import (
+from modeling.hardware.exec_backend import (
     CommBackend, CommTransfer, ComputeBackend, IdealExecutionBackend,
     ReallocContext, ReallocOverheadBackend, StepAdvanceResult, TaskExecSpec, TaskExecState,
 )
-from modeling.buffer import Buffer, Data
+from modeling.hardware.buffer import Buffer, Data
 from global_var import BW_DRAM
-from modeling.noc import NoC_model, ideal_model
-from modeling.performance import cal_lat, slack_comp
-from modeling.resource_agent import Resource_model_int
-from modeling.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from modeling.hardware.noc import NoC_model, ideal_model
+from modeling.hardware.performance import cal_lat, slack_comp
+from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 @dataclass
@@ -184,6 +184,9 @@ class PerformanceComputeAdapter:
             raise ValueError("allocated_cores * base_power must be finite and positive")
         return rate
 
+    def _remaining_overhead(self, state: TaskExecState) -> float:
+        return self.lat_jitter if state.remaining_overhead_t is None else max(0.0, state.remaining_overhead_t)
+
     def predict_next_completion(
         self,
         spec: TaskExecSpec,
@@ -191,12 +194,13 @@ class PerformanceComputeAdapter:
         base_power: float,
         state: TaskExecState,
     ) -> float:
-        if state.remaining_load <= 0.0 and state.remaining_io_t <= 0.0:
+        rem_overhead = self._remaining_overhead(state)
+        if state.remaining_load <= 0.0 and state.remaining_io_t <= 0.0 and rem_overhead <= 0.0:
             return 0.0
         rate = self._validate_rate(allocated_cores, base_power)
         raw_dur = max(0.0, state.remaining_load) / rate + max(0.0, state.remaining_io_t)
         eff_sl = self._effective_var_sl(spec.task_id)
-        return float(cal_lat(raw_dur, lat_jitter=self.lat_jitter, var_sl=eff_sl, var_ld=self.var_ld))
+        return float(cal_lat(raw_dur, lat_jitter=rem_overhead, var_sl=eff_sl, var_ld=self.var_ld))
 
     def advance(
         self,
@@ -208,14 +212,22 @@ class PerformanceComputeAdapter:
     ) -> StepAdvanceResult:
         if not math.isfinite(elapsed_time) or elapsed_time < 0.0:
             raise ValueError("elapsed_time must be finite and nonnegative")
-        if state.remaining_load <= 0.0 and state.remaining_io_t <= 0.0:
-            return StepAdvanceResult(TaskExecState(0.0, 0.0), 0.0, True)
+        rem_overhead = self._remaining_overhead(state)
+        if state.remaining_load <= 0.0 and state.remaining_io_t <= 0.0 and rem_overhead <= 0.0:
+            return StepAdvanceResult(TaskExecState(0.0, 0.0, 0.0), 0.0, True)
         rate = self._validate_rate(allocated_cores, base_power)
+        if elapsed_time < rem_overhead:
+            return StepAdvanceResult(
+                TaskExecState(state.remaining_load, state.remaining_io_t, rem_overhead - elapsed_time),
+                0.0,
+                False,
+            )
+        post_overhead = elapsed_time - rem_overhead
         eff_sl = self._effective_var_sl(spec.task_id)
         raw_dur = max(0.0, state.remaining_load) / rate + max(0.0, state.remaining_io_t)
-        eff_elapsed = max(0.0, float(slack_comp(elapsed_time, lat_jitter=self.lat_jitter, var_sl=eff_sl, var_ld=self.var_ld)))
+        eff_elapsed = max(0.0, float(slack_comp(post_overhead, lat_jitter=0.0, var_sl=eff_sl, var_ld=self.var_ld)))
         if eff_elapsed + 1e-12 >= raw_dur:
-            return StepAdvanceResult(TaskExecState(0.0, 0.0), float(state.remaining_load), True)
+            return StepAdvanceResult(TaskExecState(0.0, 0.0, 0.0), float(state.remaining_load), True)
         rem_io = max(0.0, state.remaining_io_t - eff_elapsed)
         comp_elapsed = max(0.0, eff_elapsed - max(0.0, state.remaining_io_t))
         consumed = min(state.remaining_load, comp_elapsed * rate)
@@ -223,7 +235,7 @@ class PerformanceComputeAdapter:
         finished = rem_load <= 0.0
         if finished:
             rem_io = 0.0
-        return StepAdvanceResult(TaskExecState(rem_load, rem_io), float(consumed), finished)
+        return StepAdvanceResult(TaskExecState(rem_load, rem_io, 0.0), float(consumed), finished)
 
 
 def create_execution_backend(mode: str = "ideal", **kwargs: Any):

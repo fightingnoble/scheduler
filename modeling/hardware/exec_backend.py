@@ -10,7 +10,7 @@ import heapq
 from dataclasses import dataclass, field
 from typing import Dict, List, Protocol, Sequence, runtime_checkable
 
-from approach.approach_Eq import (
+from modeling.hardware.approach_Eq import (
     elim_nume_error,
     sim_comp_time,
     time_ltq,
@@ -34,6 +34,7 @@ class TaskExecState:
 
     remaining_load: float
     remaining_io_t: float = 0.0
+    remaining_overhead_t: float | None = None
 
 
 @dataclass(frozen=True)

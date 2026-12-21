@@ -9,7 +9,7 @@ import functools
 import types
 from itertools import chain
 from warnings import warn
-from .approach_Eq import (
+from modeling.hardware.approach_Eq import (
     sim_comp_time, 
     estimate_resource_requirement, 
     calculate_slack_time,
