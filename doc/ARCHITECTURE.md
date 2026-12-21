@@ -68,7 +68,8 @@ flowchart LR
 - `mapper/mem_planner.py`：已修复 `MemMap.alloc()` 中间切分顺序、`release()` 尾部左合并与 `best_fit`/`worst_fit` 过滤索引错位，可用于离线字节级片上存储评估。
 - `model/message/`（`data_pipe.py` 已合并 `MsgDispatcher` 与触发处理、`Context_message.py`）：保留在途数据、控制分发与因果 Trace 参考；0 引用的 `message_pipe.py` 已归档至 `old/legacy_fragments/`。
 - `model/performance.py`、`model/resource_agent.py`、`model/event_gen/e2e_latency.py`：保留 M/M/1 访存延迟、逐时间步推进与随机扰动模型（旧 `Barrier` 已并入 `sched/runtime_legacy/scheduler_agent.py`）。
-- `optimizer/`、`model/trace_example.py`、`task/spec.py`：已归档至 `old/legacy_fragments/`。
+- `optimizer/`：独立的调度器解析化/可微概率建模模块（PyTorch + Pyro）。
+- `trash/`：保留不再参与主链路的旧外围目录与零引用代码（`csv/`、`analyze/`、`run/`、`example/bm1–bm3`、`trace_example.py`、`message_pipe.py`、`spec.py`、`position_table.py`、`fit.py`、`throughput_cnt.py`）。
 - `sched/runtime_legacy/`：仍为 scratch 与非 fixcore 离线装箱提供 `Scheduler`、`check_complete`、`check_miss`、`pendingToReady`、`data_pipe_read`、`release_rsc`、`get_target_bin_id`、`get_rsc_2b_released`。
 
 仍存在 6 对受 `TYPE_CHECKING` 或旧运行时互调约束的双向引用：

@@ -53,7 +53,7 @@ def _active_py_files() -> list[str]:
     return [
         f
         for f in files
-        if not f.startswith(("old/", "tests/", "example/", "run/", "analyze/"))
+        if not f.startswith(("old/", "trash/", "tests/", "example/", "run/", "analyze/"))
     ]
 
 
