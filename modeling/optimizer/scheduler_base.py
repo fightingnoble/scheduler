@@ -7,7 +7,7 @@ import pyro.poutine as poutine
 from global_var import *
 from modeling.event_gen.e2e_latency import get_truncnorm_para
 from utils import core_distr
-from optimizer.dist_custom import TruncatedNormal
+from modeling.optimizer.dist_custom import TruncatedNormal
 
 class SchedulerBase:
     def __init__(self, graph:nx.DiGraph, 

@@ -21,14 +21,14 @@ from pyro.infer.autoguide import AutoDelta, AutoNormal
 from pyro.infer import Trace_ELBO, TraceEnum_ELBO, config_enumerate
 import torchsort
 from pyro.ops.indexing import Vindex
-from optimizer.scheduler_base import SchedulerBase
+from modeling.optimizer.scheduler_base import SchedulerBase
 from pyro.distributions.util import broadcast_shape
 import pyro.distributions.transforms as T
 
 ld_finish_threshold = torch.tensor(1e-6)
 state_avail_th = torch.tensor(0.5)
 epsilon = torch.tensor(1e-12)
-from optimizer.ops import (
+from modeling.optimizer.ops import (
     update_w_rem, update_IF, update_IA, update_delta_w, 
     prior_alloc, release_cond_fn, Next_comp_time, term_cond_fn, alloc_seq, alloc_spatial, core_req_lb
 )
@@ -302,7 +302,7 @@ if __name__ == "__main__":
     # print("Optimized Parameters:", params)
 
     from utils import load_json_graph_utils
-    from optimizer.scheduler_base import draw_computational_graph
+    from modeling.optimizer.scheduler_base import draw_computational_graph
     G = load_json_graph_utils('./cache/graph.json')
     max_plate_nesting = 1
     first_available_dim = -1 - max_plate_nesting
