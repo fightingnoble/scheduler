@@ -8,7 +8,7 @@ import numpy as np
 from global_var import *
 from offline.task.task_agent import ProcessInt
 from offline.support.lru import LRUCache
-from model.task_queue_agent import TaskQueue
+from offline.support.task_queue_agent import TaskQueue
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.bin_ops import sort_bin_list_EAT, sort_bin_list_by_barycenter, get_rsc_2b_released, get_target_bin_id, get_process_sort
 from offline.sched.ref_alloc_search import TaskConstraints

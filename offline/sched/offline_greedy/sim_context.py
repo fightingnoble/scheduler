@@ -11,7 +11,7 @@ from model.event_gen.e2e_latency import jitter_gen_biside
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 from model.resource_agent import Resource_model_int
-from model.task_queue_agent import TaskQueue
+from offline.support.task_queue_agent import TaskQueue
 from offline.sched.scheduling_table import SchedulingTableInt
 
 

@@ -12,7 +12,7 @@ def modules():
     # Keep solver, workload generation, plots and profiling out of these tests.
     stubs = {name: Mock() for name in (
         "offline.task.task_cfg", "offline.sched.global_sched_alloc", "offline.sched.bin_list_utils",
-        "model.message.Context_message", "utils",
+        "offline.support.Context_message", "utils",
     )}
     with patch.dict(sys.modules, stubs):
         from offline import sim_main

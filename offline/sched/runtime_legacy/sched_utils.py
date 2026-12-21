@@ -6,7 +6,7 @@ from utils import load_pickle
 
 from model.buffer import EventCache, TriggerCache
 from model.buffer import Data
-from model.message.Context_message import ContextMsg
+from offline.support.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
 
 from offline.task.task_agent import ProcessInt

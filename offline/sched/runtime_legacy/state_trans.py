@@ -7,9 +7,9 @@ from collections import defaultdict
 
 from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer, Data
-from model.task_queue_agent import TaskQueue 
+from offline.support.task_queue_agent import TaskQueue 
 from offline.support.data_pipe import MsgDispatcher
-from model.message.Context_message import ContextMsg
+from offline.support.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
 from offline.support.wartermark_strategy import WatermarkStrategy
 

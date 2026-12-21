@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 from global_var import *
 from model.resource_agent import Resource_model_int
-from model.task_queue_agent import TaskQueue 
+from offline.support.task_queue_agent import TaskQueue 
 from model.buffer import Buffer
 from offline.support.wartermark_strategy import WatermarkStrategy
 from offline.support.data_pipe import DataPipe, MsgDispatcher, message_trigger_event_new

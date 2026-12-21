@@ -17,13 +17,13 @@
 #     - sim_delay: simulate the delay of the data transfer, pop the data finished transferring.
 
 import math
-from model.task_queue_agent import TaskQueue
+from offline.support.task_queue_agent import TaskQueue
 from model.buffer import Data, Buffer
 from typing import Any, List, Dict, Callable, Generator
 from queue import Queue
 import numpy as np
 from global_var import *
-from model.message.Context_message import ContextMsg
+from offline.support.Context_message import ContextMsg
 from model.event_gen.e2e_latency import exp_jitter
 from model.performance import avg_trasfer_time, multicast_lat_scaler
 

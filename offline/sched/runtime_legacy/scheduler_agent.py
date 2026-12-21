@@ -6,7 +6,7 @@ from model.buffer import Buffer, EventCache, TriggerCache
 from model.buffer import Buffer
 from model.resource_agent import Resource_model_int
 from model.event_gen.e2e_latency import jitter_gen_biside
-from model.task_queue_agent import TaskQueue 
+from offline.support.task_queue_agent import TaskQueue 
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 

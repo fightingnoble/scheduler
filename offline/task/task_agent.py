@@ -14,7 +14,7 @@ import numpy as np
 import math
 
 from global_var import *
-from model.message.Context_message import ContextMsg
+from offline.support.Context_message import ContextMsg
 from model.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
 from model.event_gen.e2e_latency import jitter_gen_biside
 from model.performance import slack_comp

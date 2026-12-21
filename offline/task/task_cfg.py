@@ -10,7 +10,7 @@ import ast
 
 from global_var import *
 from offline.task.task_agent import TaskInt, TaskIntAttr
-from model.task_queue_agent import TaskQueue 
+from offline.support.task_queue_agent import TaskQueue 
 from offline.task.task_agent import ProcessInt
 from offline.task.graph_scaling import build_node_relationship
 from offline.sched.slack_estim import deduce_cfg2, deduce_flops_ModelSum, deduce_flops_ModelSumMax, deduce_equiv_core, update_taskattr_dict
