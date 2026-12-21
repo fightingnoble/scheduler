@@ -10,7 +10,7 @@ from model.task_queue_agent import TaskQueue
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.runtime_legacy.sched_utils import Monitor
 from offline.sched.runtime_legacy.sched_fn import *

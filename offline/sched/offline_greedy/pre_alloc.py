@@ -6,7 +6,7 @@ import math
 import numpy as np
 
 from global_var import *
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.support.lru import LRUCache
 from model.task_queue_agent import TaskQueue
 from offline.sched.scheduling_table import SchedulingTableInt

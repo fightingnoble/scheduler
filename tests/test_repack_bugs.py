@@ -11,7 +11,7 @@ import pytest
 def modules():
     # Keep solver, workload generation, plots and profiling out of these tests.
     stubs = {name: Mock() for name in (
-        "task.task_cfg", "offline.sched.global_sched_alloc", "offline.sched.bin_list_utils",
+        "offline.task.task_cfg", "offline.sched.global_sched_alloc", "offline.sched.bin_list_utils",
         "model.message.Context_message", "utils",
     )}
     with patch.dict(sys.modules, stubs):

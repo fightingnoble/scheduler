@@ -1,7 +1,7 @@
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from task.task_agent import ProcessInt, ProcessBase
+    from offline.task.task_agent import ProcessInt, ProcessBase
     from typing import List, Callable, Dict, Iterator
     from offline.support.lru import LRUCache
 

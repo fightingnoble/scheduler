@@ -5,7 +5,7 @@ import math
 import bisect
 import numpy as np
 from model.resource_agent import Resource_model_int
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from global_var import fork_pid_base
 from global_var import *
 

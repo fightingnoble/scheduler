@@ -16,7 +16,7 @@ from offline.support.data_pipe import DataPipe, MsgDispatcher
 from offline.support.wartermark_strategy import WatermarkStrategy
 from model.performance import slack_comp
 
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.runtime_legacy.sched_utils import *
 from offline.sched.runtime_legacy.state_trans import *

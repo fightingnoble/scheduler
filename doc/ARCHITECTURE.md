@@ -12,7 +12,7 @@
 | --- | --- | --- |
 | 工作负载与延迟建模 | 生成 DAG、周期、计算量与波动分布 | `task/`、`approach/approach_Eq.py` |
 | 链级时序推导（Phase I） | 把 E2E 截止期拆成单任务 ERT、DDL 与核数预算 | `sched/slack_estim.py`、`sched/packing_solver/chain_slack_assign.py` |
-| 离线规划与旧仿真（Phase II/III） | 聚类分箱（Split）、离线贪心、旧逐周期调度与专用原语 | `offline/sched/`、`offline/sim_main.py`、`offline/support/` |
+| 离线规划与旧仿真（Phase II/III） | 任务建模、聚类分箱（Split）、离线贪心、旧逐周期调度与专用原语 | `offline/task/`、`offline/sched/`、`offline/sim_main.py`、`offline/support/` |
 | 事件驱动运行时 | 就绪队列、动态分配、时钟竞速与执行后端协议 | `approach/` |
 | 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `model/`、`mapper/`（`mem_planner.py`、`tile_2d_mesh_mapper_fixed.py`） |
 | 实验、校验与统计 | 动机/消融实验、T-Digest 统计、标准校验工具 | `scripts/`（含 `repo_check.py`）、`approach/approach_collector.py`、`ref_tdigest.py` |

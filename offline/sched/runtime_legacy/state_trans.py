@@ -13,7 +13,7 @@ from model.message.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
 from offline.support.wartermark_strategy import WatermarkStrategy
 
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.runtime_legacy.sched_utils import init_event
 from offline.sched.bin_ops import get_rsc_2b_released

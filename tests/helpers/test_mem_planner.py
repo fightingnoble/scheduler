@@ -8,7 +8,7 @@ from typing import List, Dict
 import math
 from global_var import elim_nume_error
 from offline.sched.scheduling_table import SchedulingTableInt
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.sched.runtime_legacy.scheduler_agent import Scheduler
 from offline.sched.global_sched_alloc import default_binpack_cfg
 from offline.support.data_pipe import MsgDispatcher

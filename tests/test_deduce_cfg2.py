@@ -21,8 +21,8 @@ def main():
     parser.add_argument("--aux_scale_factor", default=1, type=int, help="aux scale factor")
     args = parser.parse_args() 
 
-    from task.task_cfg import task_graph_srcs, task_graph_sinks, creat_logical_graph, task_graph_ops
-    from task.task_cfg import load_taskattrib, gen_taskint_from_cfg
+    from offline.task.task_cfg import task_graph_srcs, task_graph_sinks, creat_logical_graph, task_graph_ops
+    from offline.task.task_cfg import load_taskattrib, gen_taskint_from_cfg
     taskattr_dict, f_gcd = load_taskattrib(args.profiling_filename, verbose=args.verbose) 
     hyper_p = 1/f_gcd
     if args.aux_scale_factor != 1:

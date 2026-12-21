@@ -1,9 +1,9 @@
 from typing import Dict
 import warnings
-from task.task_cfg import gen_workloads
-from task.task_cfg import affinity_cfg
+from offline.task.task_cfg import gen_workloads
+from offline.task.task_cfg import affinity_cfg
 from offline.sched.offline_greedy import OfflinePackSimContext, push_task_into_bins_new
-from task.task_agent import TaskInt
+from offline.task.task_agent import TaskInt
 from offline.sched.scheduling_table import SchedulingTableInt
 from offline.sched.bin_list_utils import get_task_layout_compact, get_task_layout_compact1bin
 from utils import build_path_old, get_case_path_str

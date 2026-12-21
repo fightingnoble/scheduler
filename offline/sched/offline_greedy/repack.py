@@ -7,7 +7,7 @@ Recovery: git checkout archive/test_pipeline-20260612 -- sched/global_sched.py
 from __future__ import annotations
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from task.task_agent import ProcessInt
+    from offline.task.task_agent import ProcessInt
     from typing import Any, List, Dict
     from offline.sched.scheduling_table import SchedulingTableInt
 

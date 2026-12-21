@@ -9,7 +9,7 @@ from model.buffer import Data
 from model.message.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
 
-from task.task_agent import ProcessInt
+from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt, Resource_model_int
 
 def read_msg_queue(sched:Any, curr_t, msg_queue, ready_queue, throttle_list, inactive_list, active_list, 

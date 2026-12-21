@@ -6,7 +6,7 @@
 from typing import List
 
 from offline.sched.scheduling_table import SchedulingTableInt
-from task.task_agent import TaskInt
+from offline.task.task_agent import TaskInt
 
 
 def main():

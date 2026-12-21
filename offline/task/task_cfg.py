@@ -9,17 +9,17 @@ import pandas as pd
 import ast
 
 from global_var import *
-from task.task_agent import TaskInt, TaskIntAttr
+from offline.task.task_agent import TaskInt, TaskIntAttr
 from model.task_queue_agent import TaskQueue 
-from task.task_agent import ProcessInt
-from task.graph_scaling import build_node_relationship
+from offline.task.task_agent import ProcessInt
+from offline.task.graph_scaling import build_node_relationship
 from offline.sched.slack_estim import deduce_cfg2, deduce_flops_ModelSum, deduce_flops_ModelSumMax, deduce_equiv_core, update_taskattr_dict
 from approach.approach_Eq import init_var_dist
 
 # 'ID', 'Task (chain) names', 'Flops on path (G)', 'Expected Latency (ms)', 'T release (ms)', 'Freq.', 'DDL (ms)', 'Cores/Req.', 
 # 'Throuput factor (Spat.)', 'Thread factor (S)', 'Min required cores', 'Timing_flag', 'Max required Cores', 'RDA./Req.', 'Resource Type', 'Pre-assigned', 'Priority'
 from cfgs.graphs.loadA import task_graph_srcs, task_graph_ops, task_graph_sinks, affinity_cfg, task_sink_attr, task_src_attr, pre_assign_priority
-# from task.load_cfg.load_chain import *
+# from offline.task.load_cfg.load_chain import *
 
 
 def vis_task_static_timeline(task_list:List[TaskInt], show=False, save=False, save_path="task_static_timeline_cyclic.pdf", 

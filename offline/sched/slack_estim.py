@@ -8,7 +8,7 @@ import matplotlib.pyplot as plt
 from approach.approach_Eq import Variation
 
 if TYPE_CHECKING:
-    from task.task_agent import TaskBase, ProcessBase, TaskIntAttr, ProcessInt, TaskInt
+    from offline.task.task_agent import TaskBase, ProcessBase, TaskIntAttr, ProcessInt, TaskInt
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
 from global_var import *

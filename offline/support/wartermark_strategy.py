@@ -2,7 +2,7 @@ from __future__ import annotations
 from typing import List
 from typing import TYPE_CHECKING
 if TYPE_CHECKING:
-    from task.task_agent import ProcessBase
+    from offline.task.task_agent import ProcessBase
     from model.buffer import EventCache, TriggerCache
 import warnings
 import math, copy
