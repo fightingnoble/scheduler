@@ -28,7 +28,7 @@ python scripts/repo_check.py links
 
 | 层级 | 目录 / 文件 | 职责 |
 | --- | --- | --- |
-| 入口与公共 | `main_approach.py`, `sim_main.py`, `utils.py`, `paths.py`, `global_var.py`, `ref_tdigest.py` | 端到端入口、离线装箱编排、路径与工具、T-Digest 流式直方图 |
+| 入口与公共 | `main_approach.py`, `sim_main.py`, `utils.py`, `paths.py`, `global_var.py` | 端到端入口、离线装箱编排、路径与工具、T-Digest 流式直方图 |
 | 事件驱动运行时 | `approach/` | 初始化、调度策略、事件驱动仿真、统计收集、执行后端协议 `exec_backend.py` 与真实硬件适配器 `hw_adapters.py` |
 | 离线规划与旧仿真 | `offline/` | 任务建模（`offline/task/`）、规划与装箱（`offline/sched/`）、离线编排（`offline/sim_main.py`）与专用原语（`offline/support/`） |
 | 旧逐-cycle 运行时 | `sched/runtime_legacy/` | 历史运行时组件；仅 scratch 与非 fixcore 离线装箱路径借用其部分状态与辅助函数 |
