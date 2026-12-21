@@ -43,7 +43,7 @@
 | --- | --- | --- |
 | `ComputeBackend` | `model/performance.py`, `model/resource_agent.py` | 统一 FLOPs、秒与归一化时间单位，按步返回剩余量与完成标志（后续替代理想计算） |
 | `CommBackend` | `model/noc.py` | 按字节与等效带宽计算 `transfer_duration`，积压量随经过时间消耗 |
-| `ReallocOverheadBackend` / `PlacementMemoryHook` | `tile_2d_mesh_mapper_fixed.py` | 多轮调用时物理 Tile 占用互斥，按 `max(\|A\B\|, \|B\A\|)` 计算迁移成本 |
+| `ReallocOverheadBackend` / `PlacementMemoryHook` | `mapper/tile_2d_mesh_mapper_fixed.py` | 多轮调用时物理 Tile 占用互斥，按 `max(\|A\B\|, \|B\A\|)` 计算迁移成本 |
 | `PlacementMemoryHook` | `model/buffer.py`, `mapper/mem_planner.py` | 字节级容量守恒，接受刚好装满容量的请求，空闲区间切分与左合并正确 |
 
 ## 4. 文件布局

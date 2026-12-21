@@ -14,7 +14,7 @@ from approach.hw_adapters import (
 from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from model.buffer import Buffer, Data, LifeTimeModel
 from model.noc import aggregate_model, ideal_model
-from tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
+from mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
 
 
 def test_aggregate_drains_from_last_absolute_timestamp():

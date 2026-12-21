@@ -14,7 +14,7 @@
 | 链级时序推导（Phase I） | 把 E2E 截止期拆成单任务 ERT、DDL 与核数预算 | `sched/slack_estim.py`、`sched/packing_solver/chain_slack_assign.py` |
 | 离线时空分配（Phase II/III） | 聚类分箱（Split）、核数约束与时间窗调整（Fixcore / 离线贪心 Repack） | `sched/global_sched_alloc.py`、`sched/offline_greedy/`、`sched/scheduling_table.py` |
 | 事件驱动运行时 | 就绪队列、动态分配、时钟竞速与执行后端协议 | `approach/` |
-| 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `model/`、`mapper/mem_planner.py`、`tile_2d_mesh_mapper_fixed.py` |
+| 底层硬件与映射模型 | NoC 带宽、缓冲、内存规划、2D Mesh 布局 | `model/`、`mapper/`（`mem_planner.py`、`tile_2d_mesh_mapper_fixed.py`） |
 | 实验、校验与统计 | 动机/消融实验、T-Digest 统计、标准校验工具 | `scripts/`（含 `repo_check.py`）、`approach/approach_collector.py`、`ref_tdigest.py` |
 
 端到端执行由 `main_approach.py` 串联为四步：`approach_setup.py` 调用 `sim_main.py` 完成 DAG 构建与 `deduce_cfg2()` 初始时间片分配（Step 0–1）→ `global_sched_alloc.py` 执行 Split 聚类分箱（Step 2）→ 按 `ratioB != -1 and ratioA != ratioB` 触发 Repack（Step 3，由 `BinPackConfig.repack_mode` 选择 `fixcore` 或 `greedy`，默认 `fixcore`）→ `approach_initiator.py` 构造 `PartitionConfig`（支持 `--exec_backend ideal|hw`）并交由 `approach_sim.py:run_simulation()` 驱动仿真与统计（Step 4）。
@@ -59,7 +59,7 @@ flowchart LR
 `approach/hw_adapters.py` 封装了已修复的底层硬件模型，可直接作为 `PartitionConfig(exec_backend=..., comm_queue=...)` 的输入：
 
 - `NoCCommAdapter`：包装 `model/noc.py`（已将 `ctypes.Union` 改为 `typing.Union` 并补齐 `aggregate_model.update_overtime()` 按经过时间消耗积压量），严格以 `payload_bytes / eff_bw` 计算传输延迟并输出 `CommTransfer`。
-- `MeshReallocAdapter`：包装 `tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与 `compute_realloc_latency()`，按真实迁移 Tile 数 `max(|A\B|, |B\A|)` 估算阻塞时长。
+- `MeshReallocAdapter`：包装 `mapper/tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与 `compute_realloc_latency()`，按真实迁移 Tile 数 `max(|A\B|, |B\A|)` 估算阻塞时长。
 - `BufferMemoryHook`：包装 `model/buffer.py`（已允许刚好装满容量、修正无引用回收调用与 `retain_most_recent()` 容量返还、记账脱离 `verbose`）提供字节级 `check_memory_feasible()`。
 - `CompositeHardwareBackend`：组合默认 `IdealExecutionBackend`、`NoCCommAdapter` 与 `MeshReallocAdapter`，已通过 `tests/test_hw_adapters.py` 的真实主循环端到端测试。
 
