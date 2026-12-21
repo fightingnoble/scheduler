@@ -7,7 +7,8 @@ from itertools import chain
 from .approach_def import Acc_p, BaseProcessor, Sen_p, MyGraph, GlobalEvent_t, set_verbose_output, print_if_verbose, set_drop_disabled
 from .approach_sched import PartitionConfig
 from cfgs.hardware import BW_DRAM, FLOPS_PER_CORE, GLB_BUFFER_SIZE_PER_CORE, elim_nume_error
-from modeling.hardware.approach_Eq import trasfer_realloc_as_task, time_eq, time_gt, time_gtq, time_lt, time_add, time_sub
+from modeling.hardware.approach_Eq import time_eq, time_gt, time_gtq, time_lt, time_add, time_sub
+from modeling.hardware.hw_adapters import create_execution_backend
 from .approach_initiator import instantiate_processors, instantiate_mygraph_from_json, get_partition_info
 from modeling.hardware.approach_Eq import set_time_unit
 from utils import load_pickle
@@ -161,6 +162,7 @@ if __name__ == "__main__":
     set_verbose_output(args.verbose)
     graph_json_pth = './cache/coalescing_scan/n_bins_max/x1_0.1s_rda-99.00%(S)_ignore/graph_x1_0.1s.json'
 
+    hw_model = create_execution_backend("ideal")
     if args.case == "case1":
         from cfgs.graphs.bm4 import *
         policy = "pglb"
@@ -194,7 +196,7 @@ if __name__ == "__main__":
             time_norm_factor=time_norm_factor
             )
 
-        swt_lat = trasfer_realloc_as_task(BW_DRAM, 500, GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
+        swt_lat = hw_model.realloc_latency(500, time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
         sink_and_op_nodes = [n for n, x in G.logical_graph.in_degree() if x > 0]
         partition_cfg = PartitionConfig(
             num_partitions=1,
@@ -230,7 +232,7 @@ if __name__ == "__main__":
         # 为每个分区计算swt_lat
         swt_lat_list = []
         for i in range(num_partitions):
-            swt_lat = trasfer_realloc_as_task(BW_DRAM, partition_size[i], GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
+            swt_lat = hw_model.realloc_latency(partition_size[i], time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
             swt_lat_list.append(swt_lat)
 
         partition_cfg = PartitionConfig(
@@ -268,7 +270,7 @@ if __name__ == "__main__":
         # 为每个分区计算swt_lat
         swt_lat_list = []
         for i in range(num_partitions):
-            swt_lat = trasfer_realloc_as_task(BW_DRAM, partition_size[i], GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
+            swt_lat = hw_model.realloc_latency(partition_size[i], time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
             swt_lat_list.append(swt_lat)
         
         partition_cfg = PartitionConfig(
@@ -312,7 +314,7 @@ if __name__ == "__main__":
         # 为每个分区计算swt_lat
         swt_lat_list = []
         for i in range(num_partitions):
-            swt_lat = trasfer_realloc_as_task(BW_DRAM, partition_size[i], GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
+            swt_lat = hw_model.realloc_latency(partition_size[i], time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
             swt_lat_list.append(swt_lat)
         
         partition_cfg = PartitionConfig(

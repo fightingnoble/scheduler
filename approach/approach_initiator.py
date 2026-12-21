@@ -1,5 +1,3 @@
-from cfgs.hardware import elim_nume_error
-
 from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
 
 from modeling.hardware.approach_Eq import (
@@ -154,14 +152,14 @@ def instantiate_processors(partition_cfg: PartitionConfig, event_t, policy:str=N
     # 创建传感器处理器，使用动态映射模式
     G = partition_cfg.G
     src_nodes = [n for n, x in G.logical_graph.in_degree() if x == 0]
-    stats_collector = StatisticsCollector(**stat_param)
+    stats_collector = StatisticsCollector(compute_model=partition_cfg.compute_model, **stat_param)
     # record the non-src task count
     stats_collector.set_task_cnt(
         len([
             n_ for n_ in G.logical_graph.nodes 
                 if G.logical_graph.nodes[n_]['type'] == "op"
         ]))
-    sen_p0 = Sen_p("sen_p", 3, 1, G, set(src_nodes), stats_collector)
+    sen_p0 = Sen_p("sen_p", 3, 1, G, set(src_nodes), stats_collector, compute_model=partition_cfg.compute_model)
     acc_p_list = acc_p_factory(policy, partition_cfg, stats_collector)
     processors = [sen_p0] + acc_p_list
     for i, proc in enumerate(processors):

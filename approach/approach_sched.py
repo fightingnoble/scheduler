@@ -11,14 +11,12 @@ import types
 from itertools import chain
 from warnings import warn
 from modeling.hardware.approach_Eq import (
-    sim_comp_time, 
-    estimate_resource_requirement, 
     calculate_slack_time,
-    cal_load,
     time_gtq,
     time_ltq,
     time_gt,
 )
+from modeling.hardware.exec_backend import TaskExecSpec, TaskExecState
 from .approach_def import Acc_p, print_if_verbose
 
 
@@ -68,7 +66,7 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     if cond:
         realloc = True
         acc_p.sys_state = "R"
-        acc_p.running["R"] = cal_load(acc_p.swt_lat, 1)
+        acc_p.running["R"] = acc_p.compute_model.task_load(acc_p.swt_lat, 1)
     else:
         realloc = False
         # the system exits reallocation progress until the "R" is finished
@@ -101,7 +99,9 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     """
 
     # calculate slack 
-    realloc_slack = 0 if not realloc else sim_comp_time(acc_p.swt_lat, 1, 1)
+    realloc_slack = 0 if not realloc else acc_p.compute_model.predict_next_completion(
+        TaskExecSpec("R", acc_p.swt_lat), 1, 1, TaskExecState(acc_p.swt_lat),
+    )
     iter_tasks = chain(acc_p.running, acc_p.ready)
 
     acc_p.slack_map = {node: calculate_slack_time(acc_p.G_ptr.ddl_map[node], curr_t, realloc_slack) for node in acc_p.task_filter(curr_t, iter_tasks)}
@@ -119,7 +119,7 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
             assert not (node in acc_p.ready and node in acc_p.running) 
             task_load = acc_p.running.get(node, 0) + acc_p.ready.get(node, 0)
             exp_io_t = acc_p.G_ptr.nodes[node]['exp_io_t']
-            req_rsc_size = estimate_resource_requirement(task_load, slack, acc_p.base_pwr, exp_io_t=exp_io_t)
+            req_rsc_size = acc_p.compute_model.estimate_cores(task_load, slack, acc_p.base_pwr, exp_io_t=exp_io_t)
             
             if req_rsc_size > curr_aval_rsc:
                 print_if_verbose(f"\t[{acc_p.id}] {node} is hungry at {curr_t}: lack {req_rsc_size - curr_aval_rsc} tiles") 
@@ -249,7 +249,8 @@ class PartitionConfig:
     """
     def __init__(
         self, num_partitions, cap_list, base_pwr_list, 
-        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None
+        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None,
+        compute_model=None
         ):
         self.num_parts = num_partitions
         self.cap_list = cap_list
@@ -259,6 +260,7 @@ class PartitionConfig:
         self.mapped_node_list = mapped_node_list or [None]*num_partitions
         self.swt_lat_list = swt_lat_list or [None]*num_partitions
         self.T_hp = T_hp
+        self.compute_model = compute_model
 
 
 def acc_p_factory(
@@ -285,7 +287,7 @@ def acc_p_factory(
         assert cfg.mapped_node_list[i] is not None, "mapped_node_list is not None"
         
         # create acc_p instance
-        acc_p = Acc_p(f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i], stats_collector)
+        acc_p = Acc_p(f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i], stats_collector, compute_model=cfg.compute_model)
 
         # policy binding
         if policy in ["pglb", "glb"]:

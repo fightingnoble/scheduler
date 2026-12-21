@@ -8,7 +8,8 @@ from cfgs.hardware import elim_nume_error
 
 import numpy as np
 import time
-from modeling.hardware.approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
+from modeling.hardware.approach_Eq import time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
+from modeling.hardware.exec_backend import ComputeBackend, IdealExecutionBackend, TaskExecSpec, TaskExecState
 import re
 
 
@@ -302,11 +303,12 @@ class GlobalEvent_t:
 
 class BaseProcessor:
     def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set=None, 
-        stats_collector:Any=None
+        stats_collector:Any=None, compute_model:ComputeBackend=None
     ):
         # 统一的基础属性
         self.id = id
         self.base_pwr = base_pwr
+        self.compute_model:ComputeBackend = compute_model if compute_model is not None else IdealExecutionBackend()
         self.G_ptr = G
         self.cap = cap
         self.mapped_node = set()
@@ -470,21 +472,24 @@ class Sen_p(BaseProcessor):
         and scheduler will determine the which tasks are served, 
         and which processor is responsible for each task. 
     """
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None):
-        super(Sen_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector)
+    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeBackend=None):
+        super(Sen_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector, compute_model=compute_model)
         self.running = dict()
         self.ready = Queue(-1)
         self.policy = 'FCFS'
 
     def update_run(self, pred_t, curr_t) -> bool:
         for node in list(self.running.keys()):
-            rem_load, delta_load = update_task_progress(self.running[node], curr_t - pred_t, 1, self.base_pwr)
-            if rem_load <= 0:
+            step = self.compute_model.advance(
+                TaskExecSpec(node, self.running[node]), 1, self.base_pwr,
+                curr_t - pred_t, TaskExecState(self.running[node]),
+            )
+            if step.finished:
                 self.G_ptr.mark_finish(node)
                 self.running.pop(node)
                 print_if_verbose(f"\t[{self.id}] src {node} arrives at {curr_t}")             
             else:
-                self.running[node] = rem_load
+                self.running[node] = step.state.remaining_load
         return False # No new task completion in Sen_p
 
     def update_ready(self, curr_t) -> List:
@@ -495,7 +500,7 @@ class Sen_p(BaseProcessor):
         """
         for node in list(self.mapped_node):
             if time_eq(curr_t, self.G_ptr.nodes[node]["offset"]):
-                load = cal_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
+                load = self.compute_model.task_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
                 if load > 0:
                     self.ready.put((node, load))
                     print_if_verbose(f"\t[{self.id}] src {node} is triggered at {curr_t}")
@@ -527,8 +532,8 @@ class Sen_p(BaseProcessor):
         return duation_sen_p
 
 class Acc_p(BaseProcessor):
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None):
-        super(Acc_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector)
+    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeBackend=None):
+        super(Acc_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector, compute_model=compute_model)
 
         # all keys in res_map should be in running
         # running: records the remaining load of task that is selected to be issued, including the system task "R"
@@ -592,14 +597,17 @@ class Acc_p(BaseProcessor):
                 f"R should be in running at {curr_t}"
             assert "R" not in self.res_map, \
                 f"R should not be in res_map at {curr_t}"
-            rem_load, delta_load = update_task_progress(self.running["R"], curr_t - pred_t, 1, 1)
-            if rem_load <= 0:
+            step = self.compute_model.advance(
+                TaskExecSpec("R", self.running["R"]), 1, 1,
+                curr_t - pred_t, TaskExecState(self.running["R"]),
+            )
+            if step.finished:
                 self.sys_state = "S"
                 print_if_verbose(f"\t[{self.id}] exist reallocation state at {curr_t}") 
                 self.running.pop("R")
                 print_if_verbose(f"\t[{self.id}] Task R finishes at {curr_t}") 
             else:
-                self.running["R"] = rem_load
+                self.running["R"] = step.state.remaining_load
                 
             # info collector, schedule-unrelated
             if self.stats_collector:
@@ -611,14 +619,19 @@ class Acc_p(BaseProcessor):
             # 先处理所有任务，累积实际使用的负载
             total_used_load = 0.0
             for node in list(self.res_map.keys()):
-                rem_load, delta_load = update_task_progress(self.running[node], curr_t - pred_t, self.res_map[node], self.base_pwr)
+                io_t = self.G_ptr.nodes[node].get('exp_io_t', 0.0)
+                step = self.compute_model.advance(
+                    TaskExecSpec(node, self.running[node], io_t), self.res_map[node],
+                    self.base_pwr, curr_t - pred_t, TaskExecState(self.running[node], io_t),
+                )
+                delta_load = step.consumed_load
                 total_used_load += delta_load
                 
                 # info collector, schedule-unrelated
                 if self.stats_collector:
                     self.stats_collector.record_compute_progress(node, elim_nume_error(curr_t - pred_t), delta_load)
 
-                if rem_load <= 0:
+                if step.finished:
                     # 检查是否超时
                     is_timeout = time_gt(curr_t, self.G_ptr.ddl_map[node])
                     if is_timeout:
@@ -635,13 +648,13 @@ class Acc_p(BaseProcessor):
                     self.res_map.pop(node)
                     print_if_verbose(f"\t[{self.id}] Task {node} finishes at {curr_t}") 
                 else:
-                    self.running[node] = rem_load
+                    self.running[node] = step.state.remaining_load
             
             # 循环结束后，记录 idle
             # idle = 总容量 - 实际使用的负载
             if self.stats_collector and curr_t > pred_t:
                 dt = curr_t - pred_t
-                total_capacity = dt * self.cap * self.base_pwr
+                total_capacity = self.compute_model.compute_cost(dt, self.cap, self.base_pwr)
                 idle_load = total_capacity - total_used_load
                 self.stats_collector.record_idle_capacity(idle_load, self.sys_state)
         return new_complete_flag
@@ -673,7 +686,7 @@ class Acc_p(BaseProcessor):
                     # illegal check
                     if node in self.running or node in self.ready:
                         assert False, "task should not be in running or ready queue"
-                    load = cal_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
+                    load = self.compute_model.task_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
                     if load <= 0:
                         self.G_ptr.mark_finish(node)
                         print_if_verbose(f"\t[{self.id}] task {node} is skipped at {curr_t}")
@@ -754,14 +767,16 @@ class Acc_p(BaseProcessor):
     def predict_next(self, curr_t) -> float:
         """Helper to predict the next event duration based on current resource map."""
         if self.sys_state == "R":
-            duation_acc_p = sim_comp_time(self.running["R"], 1, 1)
+            duation_acc_p = self.compute_model.predict_next_completion(
+                TaskExecSpec("R", self.running["R"]), 1, 1, TaskExecState(self.running["R"]),
+            )
         else:
             # predict the next event in this queue
-            actual_running = [sim_comp_time(
-                        self.running[pid], 
-                        self.res_map[pid], 
+            actual_running = [self.compute_model.predict_next_completion(
+                        TaskExecSpec(pid, self.running[pid], self.G_ptr.nodes[pid].get('exp_io_t', 0.0)),
+                        self.res_map[pid],
                         self.base_pwr,
-                        self.G_ptr.nodes[pid].get('exp_io_t', 0.0)
+                        TaskExecState(self.running[pid], self.G_ptr.nodes[pid].get('exp_io_t', 0.0)),
                     ) for pid in self.res_map if self.res_map[pid] > 0]
             if not actual_running:
                 return float("inf")

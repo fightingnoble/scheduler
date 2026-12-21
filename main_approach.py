@@ -2,7 +2,8 @@ from approach.approach_def import set_verbose_output, set_realloc_disabled
 from approach.approach_sched import PartitionConfig
 from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from cfgs.case_names import case_name_bp
-from modeling.hardware.approach_Eq import trasfer_realloc_as_task, set_time_unit
+from modeling.hardware.approach_Eq import set_time_unit
+from modeling.hardware.hw_adapters import create_execution_backend
 from approach.approach_initiator import instantiate_processors, get_partition_info, initialize_events
 from approach.approach_sim import run_simulation
 from approach_setup import setup_benchmark
@@ -29,10 +30,11 @@ def main():
     # Create PartitionConfig from the results of the setup
     num_partitions, partition_size, flops_per_core, partition_task_map, TSMap_list = get_partition_info(bin_list, G, pid2name)
 
-    swt_lat_list = []
-    for i in range(num_partitions):
-        swt_lat = trasfer_realloc_as_task(BW_DRAM, partition_size[i], GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
-        swt_lat_list.append(swt_lat)
+    hw_model = create_execution_backend("ideal")
+    swt_lat_list = [
+        hw_model.realloc_latency(partition_size[i], time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
+        for i in range(num_partitions)
+    ]
 
     partition_cfg = PartitionConfig(
         num_partitions=num_partitions,
@@ -43,6 +45,7 @@ def main():
         swt_lat_list=swt_lat_list,
         G=G,
         T_hp=T_hp,
+        compute_model=hw_model,
     )
 
     # Initialize simulation events based on the policy

@@ -8,7 +8,8 @@ import re
 import json
 import os
 from functools import reduce
-from modeling.hardware.approach_Eq import time_gt, elim_nume_error, cal_cost
+from modeling.hardware.approach_Eq import time_gt, elim_nume_error
+from modeling.hardware.exec_backend import ComputeBackend, IdealExecutionBackend
 from modeling.ref_tdigest import TDigestStreamingHistogram # Assuming ref_tdigest.py is in the same directory
 import numpy as np
 import matplotlib.pyplot as plt
@@ -43,7 +44,7 @@ class StatisticsCollector:
     Supports long-tailed distributions and high-quantile estimation.
     """
     
-    def __init__(self, delta: float = 0.01, K: int = 25, **kwargs):
+    def __init__(self, delta: float = 0.01, K: int = 25, compute_model: ComputeBackend = None, **kwargs):
         """
         Initializes the statistics collector.
         
@@ -52,6 +53,7 @@ class StatisticsCollector:
             K: T-Digest internal merging parameter.
         """
         # partition info
+        self.compute_model: ComputeBackend = compute_model if compute_model is not None else IdealExecutionBackend()
         self.partition_realloc_stats = {}
         self._delta = delta
         self._K = K
@@ -269,7 +271,7 @@ class StatisticsCollector:
         # Update total system cost
         if partition_id in self.partition_realloc_stats:
             stats = self.partition_realloc_stats[partition_id]
-            delta_cost = cal_cost(delta_ld, stats['cap'], stats['base_pwr'])
+            delta_cost = self.compute_model.compute_cost(delta_ld, stats['cap'], stats['base_pwr'])
             self.system_realloc_cost += delta_cost
 
     def record_realloc_num(self, partition_id: str, task_list: List[str]):
