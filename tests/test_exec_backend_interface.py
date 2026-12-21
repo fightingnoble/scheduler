@@ -9,7 +9,6 @@ import pytest
 
 from modeling.hardware.approach_Eq import (
     sim_comp_time,
-    trasfer_realloc_as_task,
     update_task_progress,
 )
 from modeling.hardware.exec_backend import (
@@ -19,8 +18,6 @@ from modeling.hardware.exec_backend import (
     ComputeBackend,
     ExecutionBackend,
     IdealExecutionBackend,
-    ReallocContext,
-    ReallocOverheadBackend,
     StepAdvanceResult,
     TaskExecSpec,
     TaskExecState,
@@ -28,11 +25,10 @@ from modeling.hardware.exec_backend import (
 
 
 class _DelayedMockBackend:
-    """Minimal non-ideal backend verifying delayed comm and dynamic realloc cost."""
+    """Minimal non-ideal backend verifying delayed comm and phased compute."""
 
-    def __init__(self, comm_delay: float, per_task_switch: float):
+    def __init__(self, comm_delay: float):
         self.comm_delay = comm_delay
-        self.per_task_switch = per_task_switch
 
     def predict_next_completion(
         self,
@@ -80,20 +76,11 @@ class _DelayedMockBackend:
             for dst in dst_tasks
         ]
 
-    def compute_realloc_latency(self, ctx: ReallocContext) -> float:
-        changed = sum(
-            1
-            for k in set(ctx.prev_alloc) | set(ctx.next_alloc)
-            if ctx.prev_alloc.get(k, 0) != ctx.next_alloc.get(k, 0)
-        )
-        return changed * self.per_task_switch
-
 
 def test_ideal_backend_satisfies_protocols():
     backend = IdealExecutionBackend()
     assert isinstance(backend, ComputeBackend)
     assert isinstance(backend, CommBackend)
-    assert isinstance(backend, ReallocOverheadBackend)
     assert isinstance(backend, ExecutionBackend)
 
 
@@ -118,20 +105,9 @@ def test_ideal_backend_matches_approach_eq():
         ("t2", 3.0, 0.0),
     ]
 
-    ctx = ReallocContext(
-        partition_id="acc_p0",
-        partition_cap=8,
-        tile_buffer_size=1024.0,
-        dram_bw=256.0,
-        time_norm_factor=2.0,
-    )
-    assert backend.compute_realloc_latency(ctx) == trasfer_realloc_as_task(
-        256.0, 8, 1024.0, 2.0
-    )
-
 
 def test_delayed_mock_backend_contract():
-    backend = _DelayedMockBackend(comm_delay=0.25, per_task_switch=0.1)
+    backend = _DelayedMockBackend(comm_delay=0.25)
     assert isinstance(backend, ExecutionBackend)
 
     spec = TaskExecSpec(task_id="t0", flops=4.0, exp_io_t=0.5)
@@ -149,16 +125,6 @@ def test_delayed_mock_backend_contract():
 
     transfers = backend.schedule_transfers("t0", ["t1"], curr_t=2.5)
     assert transfers[0].arrival_time == pytest.approx(2.75)
-
-    ctx = ReallocContext(
-        partition_id="acc_p0",
-        partition_cap=4,
-        tile_buffer_size=1024.0,
-        dram_bw=256.0,
-        prev_alloc={"t0": 2, "t1": 2},
-        next_alloc={"t0": 0, "t1": 4},
-    )
-    assert backend.compute_realloc_latency(ctx) == pytest.approx(0.2)
 
 
 def test_comm_event_queue_ordering_and_due():

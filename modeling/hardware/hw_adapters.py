@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Sequence, cast
+from typing import Any, Dict, List, Sequence
 
 from modeling.hardware.exec_backend import (
     CommBackend, CommTransfer, ComputeBackend, IdealExecutionBackend,
-    ReallocContext, ReallocOverheadBackend, StepAdvanceResult, TaskExecSpec, TaskExecState,
+    PlacementMemoryHook, StepAdvanceResult, TaskExecSpec, TaskExecState,
 )
 from modeling.hardware.buffer import Buffer, Data
 from cfgs.hardware import BW_DRAM
@@ -61,7 +61,7 @@ class BufferMemoryHook:
         return True
 
 
-class MeshReallocAdapter:
+class MeshPlacementAdapter:
     """Share a physical mesh across partitions with graph-wide task IDs."""
 
     def __init__(self, mapper: Tile2DMeshMapper, memory_hook: BufferMemoryHook | None = None):
@@ -102,23 +102,13 @@ class MeshReallocAdapter:
         )
         return {"allocation": allocation, "moved_tiles": moved}
 
-    def compute_realloc_latency(self, ctx: ReallocContext) -> float:
-        if ctx.dram_bw <= 0 or ctx.time_norm_factor <= 0 or ctx.tile_buffer_size < 0:
-            raise ValueError("Invalid DRAM bandwidth, time scale or tile buffer size")
-        if max(sum(ctx.prev_alloc.values()), sum(ctx.next_alloc.values())) > ctx.partition_cap:
-            raise ValueError("Tile demand exceeds partition capacity")
-        placement = self.apply_placement(ctx.partition_id, ctx.prev_alloc, ctx.next_alloc)
-        moved = cast(int, placement["moved_tiles"])
-        return moved * ctx.tile_buffer_size / ctx.dram_bw / ctx.time_norm_factor
-
-
 @dataclass
 class CompositeHardwareBackend:
     """Delegate the execution protocol to independent hardware models."""
 
     comm_backend: CommBackend
-    realloc_backend: ReallocOverheadBackend
     compute_backend: ComputeBackend = field(default_factory=IdealExecutionBackend)
+    placement_hook: PlacementMemoryHook | None = None
 
     def predict_next_completion(
         self, spec: TaskExecSpec, allocated_cores: int, base_power: float, state: TaskExecState,
@@ -136,9 +126,6 @@ class CompositeHardwareBackend:
         payload_bytes: Dict[str, float] | None = None,
     ) -> List[CommTransfer]:
         return self.comm_backend.schedule_transfers(src_task, dst_tasks, curr_t, payload_bytes)
-
-    def compute_realloc_latency(self, ctx: ReallocContext) -> float:
-        return self.realloc_backend.compute_realloc_latency(ctx)
 
 
 class PerformanceComputeAdapter:
@@ -257,8 +244,8 @@ def create_execution_backend(mode: str = "ideal", **kwargs: Any):
         if comm is None:
             noc = kwargs.get("noc") or ideal_model(ideal_bw=kwargs.get("ideal_bw", BW_DRAM))
             comm = NoCCommAdapter(noc=noc, default_payload_bytes=kwargs.get("default_payload_bytes", 0.0))
-        realloc = kwargs.get("realloc_backend")
-        if realloc is None:
+        placement_hook = kwargs.get("placement_hook")
+        if placement_hook is None and any(k in kwargs for k in ("mapper", "cap_list", "memory_hook", "task_bytes")):
             mapper = kwargs.get("mapper")
             if mapper is None:
                 cap_list = kwargs.get("cap_list") or [1]
@@ -272,10 +259,10 @@ def create_execution_backend(mode: str = "ideal", **kwargs: Any):
                     capacity_bytes=kwargs.get("buffer_capacity_bytes", 0),
                     task_bytes=kwargs["task_bytes"],
                 )
-            realloc = MeshReallocAdapter(mapper=mapper, memory_hook=memory_hook)
+            placement_hook = MeshPlacementAdapter(mapper=mapper, memory_hook=memory_hook)
         return CompositeHardwareBackend(
             compute_backend=compute,
             comm_backend=comm,
-            realloc_backend=realloc,
+            placement_hook=placement_hook,
         )
     raise ValueError(f"Unsupported execution backend mode: {mode!r}. Expected 'ideal' or 'hw'.")

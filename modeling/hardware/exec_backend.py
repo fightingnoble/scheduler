@@ -1,7 +1,9 @@
 """Execution backend isolation protocols and ideal default implementation.
 
-Separates the scheduling layer (approach/, sched/) from underlying compute,
-communication/NoC, and reallocation-overhead execution simulators.
+Separates the scheduling layer from underlying compute and communication/NoC
+execution simulators, with an optional hook for physical placement and memory
+checks. Reallocation switching latency uses the static partition-level upper
+bound owned by the scheduling layer (see doc/spec/model/reallocation_latency_spec.md).
 """
 
 from __future__ import annotations
@@ -14,7 +16,6 @@ from modeling.hardware.approach_Eq import (
     elim_nume_error,
     sim_comp_time,
     time_ltq,
-    trasfer_realloc_as_task,
     update_task_progress,
 )
 
@@ -80,19 +81,6 @@ class CommEventQueue:
         return bool(self._heap)
 
 
-@dataclass(frozen=True)
-class ReallocContext:
-    """Context passed to the reallocation-overhead backend."""
-
-    partition_id: str
-    partition_cap: int
-    tile_buffer_size: float
-    dram_bw: float
-    time_norm_factor: float = 1.0
-    prev_alloc: Dict[str, int] = field(default_factory=dict)
-    next_alloc: Dict[str, int] = field(default_factory=dict)
-
-
 @runtime_checkable
 class ComputeBackend(Protocol):
     """Models task compute and memory-access duration and progress."""
@@ -129,13 +117,6 @@ class CommBackend(Protocol):
 
 
 @runtime_checkable
-class ReallocOverheadBackend(Protocol):
-    """Models partition blocking latency incurred by resource reallocation."""
-
-    def compute_realloc_latency(self, ctx: ReallocContext) -> float: ...
-
-
-@runtime_checkable
 class PlacementMemoryHook(Protocol):
     """Optional hook for physical tile placement and on-chip memory checks."""
 
@@ -154,7 +135,7 @@ class PlacementMemoryHook(Protocol):
 
 
 @runtime_checkable
-class ExecutionBackend(ComputeBackend, CommBackend, ReallocOverheadBackend, Protocol):
+class ExecutionBackend(ComputeBackend, CommBackend, Protocol):
     """Composite protocol required by the event-driven scheduling loop."""
 
 
@@ -216,11 +197,3 @@ class IdealExecutionBackend:
             )
             for dst in dst_tasks
         ]
-
-    def compute_realloc_latency(self, ctx: ReallocContext) -> float:
-        return trasfer_realloc_as_task(
-            BW_DRAM=ctx.dram_bw,
-            cap=ctx.partition_cap,
-            tile_buffer_size=ctx.tile_buffer_size,
-            time_norm_factor=ctx.time_norm_factor,
-        )

@@ -42,7 +42,7 @@
 `--exec_backend` 指定执行后端：
 
 - `ideal`：理想执行后端（默认值），保持原有 `PartitionConfig` 构造方式与端到端基线。
-- `hw`：硬件执行后端，组合 `PerformanceComputeAdapter`、`NoCCommAdapter`、`MeshReallocAdapter` 与 `BufferMemoryHook`。
+- `hw`：硬件执行后端，组合 `PerformanceComputeAdapter`、`NoCCommAdapter` 与可选 `PlacementMemoryHook`（`MeshPlacementAdapter` / `BufferMemoryHook`）；切换阻塞时长统一沿用分区级保守上界，见 [重分配切换延迟建模规范](../model/reallocation_latency_spec.md)。
 
 ### 3.2 工厂契约
 

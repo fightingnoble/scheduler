@@ -6,10 +6,9 @@ import pytest
 
 from modeling.hardware.exec_backend import (
     CommBackend, CommEventQueue, ExecutionBackend, PlacementMemoryHook,
-    ReallocContext, ReallocOverheadBackend,
 )
 from modeling.hardware.hw_adapters import (
-    BufferMemoryHook, CompositeHardwareBackend, MeshReallocAdapter, NoCCommAdapter,
+    BufferMemoryHook, CompositeHardwareBackend, MeshPlacementAdapter, NoCCommAdapter,
 )
 from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from modeling.hardware.buffer import Buffer, Data, LifeTimeModel
@@ -101,19 +100,17 @@ def test_mesh_reserves_continuing_tasks_and_releases_surplus():
         prev = result
 
 
-def test_mesh_prices_actual_changes_and_checks_memory():
+def test_mesh_tracks_placement_changes_and_checks_memory():
     hook = BufferMemoryHook(capacity_bytes=10, task_bytes={"a": 4, "b": 6, "c": 1})
-    mesh = MeshReallocAdapter(Tile2DMeshMapper(3, 2), memory_hook=hook)
+    mesh = MeshPlacementAdapter(Tile2DMeshMapper(3, 2), memory_hook=hook)
     assert isinstance(mesh, PlacementMemoryHook)
-    assert isinstance(mesh, ReallocOverheadBackend)
     assert mesh.check_memory_feasible("p", ["a", "b"])
     assert not mesh.check_memory_feasible("p", ["a", "b", "c"])
     assert mesh.check_memory_feasible("p", ["b"])
     other = mesh.apply_placement("q", {}, {"c": 1})["allocation"]
     before = {"a": 3, "b": 1}
     after = {"a": 2, "b": 2}
-    ctx = ReallocContext("p", 5, 128, 64, 0.5, before, after)
-    assert mesh.compute_realloc_latency(ctx) == 2 * 128 / 64 / 0.5
+    assert mesh.apply_placement("p", before, after)["moved_tiles"] == 2
     assert mesh.mapper.current_allocation["c"] == other["c"]
     assert len(mesh.mapper.tile_occupancy) == 5
     with pytest.raises(ValueError):

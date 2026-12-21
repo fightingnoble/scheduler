@@ -42,26 +42,18 @@ flowchart LR
 
 以下逐项对应 Spec 与实现方案中的核心机制在代码里的实际位置与行为：
 
-- **协议与事件队列（`approach/exec_backend.py`）**：定义 `TaskExecSpec`、`TaskExecState`、`StepAdvanceResult`、`CommTransfer`、`ReallocContext` 和四个 `Protocol`，并提供最小堆 `CommEventQueue`（按 `(arrival_time, seq)` 升序弹出，通过 `time_ltq` 判定到期）及委托 `approach_Eq` 公式的 `IdealExecutionBackend`。
-- **计算推进与异步出边解锁（`approach/approach_def.py`）**：
-  - `Acc_p.__init__()` 接收可选 `backend` 与 `comm_queue`，默认回退为 `IdealExecutionBackend()`；
-  - `Acc_p.predict_next()` 在 `"S"` 状态构造 `TaskExecSpec` / `TaskExecState` 并调用 `backend.predict_next_completion()`；
-  - `Acc_p.update_run()` 调用 `backend.advance()` 更新剩余负载（若 `remaining_io_t` 发生变化则写回节点）；任务完成时进入 `_finish_task()`，若 `comm_queue is None` 或全部出边 `arrival_time <= curr_t`，直接调用原 `MyGraph.mark_finish()`；否则调用 `MyGraph.begin_async_finish()` 登记待到达后继集合，将延迟边压入 `comm_queue`，由 `MyGraph.mark_edge_arrived()` 在到期时逐边解锁，最后一条到达后再清理源节点。
-- **动态切换定价只算一次（`approach/approach_sched.py`）**：
-  - `PartitionConfig` 与 `acc_p_factory()` 透传 `exec_backend` 和 `comm_queue`；
-  - `trigger_cond_dyn()` 检测到非 `IdealExecutionBackend` 时，先调用一次 `acc_p.alloc_fn(curr_t, True)` 生成 `next_alloc`，构造 `ReallocContext` 调 `backend.compute_realloc_latency()` 得到 `swt_lat`，并把 `(next_alloc, elapsed, swt_lat)` 缓存在 `acc_p._realloc_plan` 供后续 `Acc_p.sched()` 直接消费；默认理想后端仍使用预设 `acc_p.swt_lat`。
-- **时钟竞速与排空（`approach/approach_sim.py`）**：
-  - `run_simulation()` 从 `processors` 中取出首个非空 `comm_queue`，循环条件包含 `or comm_queue`，确保跨原截止边界 `end_t` 的在途通信也能排空；
-  - 时钟竞速将 `comm_queue.peek_next_time()` 纳入 `min(...)`；每步推进到 `curr_t` 并在 `update_run()` 之后、`update_ready()` 之前弹出 `comm_queue.pop_due(curr_t)` 并逐边调用 `G.mark_edge_arrived()`。
+- **协议与事件队列（`modeling/hardware/exec_backend.py`）**：定义 `TaskExecSpec`、`TaskExecState`（含 `remaining_overhead_t`）、`StepAdvanceResult`、`CommTransfer`、两个必选协议（`ComputeBackend`、`CommBackend`）与可选钩子 `PlacementMemoryHook`，并提供最小堆 `CommEventQueue` 与 `IdealExecutionBackend`。重分配切换开销统一采用分区级静态保守上界，不由后端动态定价。
+- **主循环现状（`approach/`）**：保持干净的纯理想公式实现，不挂载后端胶水代码；旧联调版本保留在 `backup/hw-backend-wire-20261221` 分支（`cb50607`）。
 
 ## 3. 硬件适配器与底层资产状态
 
-`approach/hw_adapters.py` 封装了已修复的底层硬件模型，可直接作为 `PartitionConfig(exec_backend=..., comm_queue=...)` 的输入：
+`modeling/hardware/hw_adapters.py` 封装了已修复的底层硬件模型（独立单测通过，按需接入）：
 
-- `NoCCommAdapter`：包装 `modeling/noc.py`（已将 `ctypes.Union` 改为 `typing.Union` 并补齐 `aggregate_model.update_overtime()` 按经过时间消耗积压量），严格以 `payload_bytes / eff_bw` 计算传输延迟并输出 `CommTransfer`。
-- `MeshReallocAdapter`：包装 `modeling/mapper/tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与 `compute_realloc_latency()`，按真实迁移 Tile 数 `max(|A\B|, |B\A|)` 估算阻塞时长。
-- `BufferMemoryHook`：包装 `modeling/buffer.py`（已允许刚好装满容量、修正无引用回收调用与 `retain_most_recent()` 容量返还、记账脱离 `verbose`）提供字节级 `check_memory_feasible()`。
-- `CompositeHardwareBackend`：组合默认 `IdealExecutionBackend`、`NoCCommAdapter` 与 `MeshReallocAdapter`，已通过 `tests/test_hw_adapters.py` 的真实主循环端到端测试。
+- `PerformanceComputeAdapter`：包装 `modeling/hardware/performance.py` 与 `Resource_model_int`，通过 `remaining_overhead_t` 跟踪一次性固定延迟，满足分段推进与单步推进等价。
+- `NoCCommAdapter`：包装 `modeling/hardware/noc.py`（已将 `ctypes.Union` 改为 `typing.Union` 并补齐 `aggregate_model.update_overtime()` 按经过时间消耗积压量），严格以 `payload_bytes / eff_bw` 计算传输延迟并输出 `CommTransfer`。
+- `MeshPlacementAdapter`：包装 `modeling/hardware/mapper/tile_2d_mesh_mapper_fixed.py`（已修复多轮调用时在跑任务旧 Tile 未互斥/泄漏问题），实现 `apply_placement()` 与可选 `check_memory_feasible()`，不计算切换阻塞时长。
+- `BufferMemoryHook`：包装 `modeling/hardware/buffer.py`（已允许刚好装满容量、修正无引用回收调用与 `retain_most_recent()` 容量返还、记账脱离 `verbose`）提供字节级 `check_memory_feasible()`。
+- `CompositeHardwareBackend`：组合 `ComputeBackend`、`CommBackend` 与可选 `PlacementMemoryHook`，由 `create_execution_backend(mode="ideal"|"hw", **kwargs)` 统一构造。
 
 其余可复用底层资产：
 
