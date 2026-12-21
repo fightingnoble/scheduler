@@ -6,11 +6,9 @@ if typing.TYPE_CHECKING:
 from collections import OrderedDict
 from utils import core_distr, elim_nume_error
 import functools
-import time
 import types
 from itertools import chain
 from warnings import warn
-from global_var import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from .approach_Eq import (
     sim_comp_time, 
     estimate_resource_requirement, 
@@ -21,11 +19,39 @@ from .approach_Eq import (
     time_gt,
 )
 from .approach_def import Acc_p, print_if_verbose
-from .exec_backend import IdealExecutionBackend, ReallocContext
 
 
 def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
-    """根据可用资源和就绪任务判断是否触发重分配。"""
+    """_summary_
+    The reallocation is triggered if and only if some tasks need more resources, and we can also find free tiles.
+    Need more:
+        - A. new ready tasks arrives
+        - B. not allocated tasks, allocated by starving tasks
+    Free tiles:
+        - 1. running tasks are preempted
+        - 2. finished tasks at the beginning of this round
+        - 3. free tiles in the last round
+            |   | 1 | 2 | 3 | 
+            | A | o | √ | √ |
+            | B | x | √ | - |
+            x: must not trigger, √: must trigger, -: impossible case, o: on condition
+    
+    System state should not affect the judgement of reallocation. 
+    Main logic: 
+        - 1&A: Under the assumption that all tiles are busy, reallocation is involed if and only if preemption is triggered: 
+            if the priority of the new ready tasks is smaller than the running tasks, trigger is need. 
+        - 2+3) there are idle tiles, A) new ready tasks B) not allocated or starving tasks. 
+        As 3B is impossible we can treat it as true, we have (2 or 3) & (A or B).
+    Method: 
+        we use running as a mask to detect the reallcation progress, and res_map to detect the free tiles.
+    """
+    # cond1 = new_comp
+    # cond2 = len(self.running) == 0 and len(new_ready_list) > 0
+    # cond3 = len(self.running) > 0 and len(new_ready_list) > 0 \
+    #     and min(new_ready_list, key=lambda x:self.G_ptr.nodes[x]['ddl']) < \
+    #         max(self.running, key=lambda x:self.G_ptr.nodes[x]['ddl'])
+    # cond = cond1 or cond2 or cond3
+
     # filter the new ready tasks by the filter_cond
     new_ready_list = list(acc_p.task_filter(curr_t, new_ready_list))
     # get free tiles
@@ -40,24 +66,8 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     cond = cond1 or cond2      
     if cond:
         realloc = True
-        swt_lat = acc_p.swt_lat
-        backend = getattr(acc_p, "backend", None)
-        if backend is not None and type(backend) is not IdealExecutionBackend:
-            # Plan once so the backend prices exactly the allocation sched installs.
-            start = time.perf_counter()
-            next_alloc = acc_p.alloc_fn(curr_t, True)
-            elapsed = time.perf_counter() - start
-            ctx = ReallocContext(
-                partition_id=acc_p.id, partition_cap=acc_p.cap,
-                tile_buffer_size=GLB_BUFFER_SIZE_PER_CORE, dram_bw=BW_DRAM,
-                prev_alloc=acc_p.res_map.copy(), next_alloc=next_alloc.copy(),
-            )
-            swt_lat = backend.compute_realloc_latency(ctx)
-            acc_p._realloc_plan = (next_alloc, elapsed, swt_lat)
-            if swt_lat == 0:
-                return True  # Apply the plan without scheduling a zero-duration R.
         acc_p.sys_state = "R"
-        acc_p.running["R"] = cal_load(swt_lat, 1)
+        acc_p.running["R"] = cal_load(acc_p.swt_lat, 1)
     else:
         realloc = False
         # the system exits reallocation progress until the "R" is finished
@@ -238,8 +248,7 @@ class PartitionConfig:
     """
     def __init__(
         self, num_partitions, cap_list, base_pwr_list, 
-        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None,
-        exec_backend=None, comm_queue=None
+        G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None
         ):
         self.num_parts = num_partitions
         self.cap_list = cap_list
@@ -249,8 +258,6 @@ class PartitionConfig:
         self.mapped_node_list = mapped_node_list or [None]*num_partitions
         self.swt_lat_list = swt_lat_list or [None]*num_partitions
         self.T_hp = T_hp
-        self.exec_backend = exec_backend
-        self.comm_queue = comm_queue
 
 
 def acc_p_factory(
@@ -277,11 +284,7 @@ def acc_p_factory(
         assert cfg.mapped_node_list[i] is not None, "mapped_node_list is not None"
         
         # create acc_p instance
-        acc_p = Acc_p(
-            f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G,
-            cfg.mapped_node_list[i], stats_collector,
-            backend=cfg.exec_backend, comm_queue=cfg.comm_queue,
-        )
+        acc_p = Acc_p(f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i], stats_collector)
 
         # policy binding
         if policy in ["pglb", "glb"]:
@@ -311,3 +314,17 @@ def acc_p_factory(
         acc_p_list.append(acc_p)
     
     return acc_p_list
+# latency model: 
+# 总执行时间分解为三个关键组成部分来建模延迟（执行时间）：计算、访存/传输和调度。
+
+# 首先，资源分配过程是不aware 访存延迟和调度开销这些运行时数据的。调度器能看到的只有分区内带宽和tile两种资源。
+# 任务的计算延迟：
+# （NN 任务）等价算数操作数量*非阻塞执行时间占比/设备算力FLOPS 
+# （其他程序）指令数量*CPI/CPU频率
+# 为了同一抽象，这里统一为，
+# 计算延迟=架构无关的操作数量/使用算力/(1-通信时间占比)
+
+# 任务初始定义：基准指令数
+# 设备定义：单位计算单元算力，计算单元容量
+# 运行时参数：通信延迟占比
+

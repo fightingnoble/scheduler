@@ -115,7 +115,6 @@ def input_parser():
     parser.add_argument("--bin_pack_cfg", default="Bp_guided.json", type=str, help="bin pack config file")
     parser.add_argument("--bin_pack_para", default=dict(), type=dict_type, help="bin pack algorithm parameters")
     parser.add_argument("--repack_mode", default=None, choices=["fixcore", "greedy"], help="repack mode override (fixcore|greedy)")
-    parser.add_argument("--exec_backend", default="ideal", choices=["ideal", "hw"], help="execution backend (ideal|hw)")
 
     parser.add_argument("--max_core_stat", default=False, type=bool, help="max core stat")
     parser.add_argument("--forbid_miss", default=False, action="store_true", help="forbid miss")

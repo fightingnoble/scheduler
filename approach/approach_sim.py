@@ -44,11 +44,9 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
     curr_t = -T_hp
     curr_hp = -2
     sim_hp = num_hp + 1
-    end_t = elim_nume_error(sim_hp * T_hp)
     stats_collector: StatisticsCollector = processors[0].stats_collector  # 假设共享
-    comm_queue = next((p.comm_queue for p in processors if getattr(p, "comm_queue", None) is not None), None)
 
-    while G.nodes() or curr_hp < num_hp or time_eq(curr_t, 0) or comm_queue:
+    while (G.nodes() or curr_hp < num_hp) or time_eq(curr_t, 0):
         next_hp_boundary = elim_nume_error((curr_hp+1) * T_hp)
         # next_hp_boundary: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
         # curr_t: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
@@ -78,16 +76,36 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
 
         print_if_verbose(f"===At the beginning of {curr_t}===")
         
-        # 加速器重分配作为系统任务执行，完成前抢占计算任务。
-        # 先更新所有处理器的运行状态，再处理到达的传输，最后判断任务是否就绪。
+        # Two types of divice is considered: sen_p0 and acc_p0
+        # sen_p0: sensor processor
+        # acc_p0: accelerator     
+        # Each processor folows update -> schedule -> execute -> update cycle. 
+        
+        # During the update phase, the runtime will 
+        # 1. calculate remaining workloads and check finishing events. 
+        # process the event (1. external, 2. finish and reallocate)
+        
+        # The most important difference of the accelerator processor, compared to the sensor processor, is that 
+        # it has to go through a extra step of reallocation, before launching the different allocation map. 
+        # The reallocation is a special case of execution, which can be seen as a "system task" that reallocate the resources, 
+        # and will preempt other computational tasks until it finishes. 
+        # However, I don't know how to unify two types of tasks. 
+        
+        # A minor difference is the scheduling policy: Sensor processor follows the first-come-first-served policy (FCFS), 
+        # while accelerator follows a priority-based policy with parameterized priority defination. 
+
+        # Task dispatching: 
+        # As for our ADS scenario, we mark the periodic timer event as "external", 
+        # which informs the sensor processor to access and pre-process sensor data. 
+        # While the accelerator processor is responsible for the remaining DNN tasks, 
+        # which are triggered to schedule incomming tasks, when "finish" events occur. 
+        # Specially, "reallocate" means the completion of system reallocation, 
+        # which is also need to be unified with the the concept of "finish" event. 
+        
         new_comp_dict = {}
         for proc in processors:
             new_comp = proc.update_run(pred_t, curr_t)
             new_comp_dict[proc] = new_comp
-
-        if comm_queue:
-            for tr in comm_queue.pop_due(curr_t):
-                G.mark_edge_arrived(tr.src_task, tr.dst_task)
 
         new_ready_dict = {}
         for proc in processors:
@@ -115,18 +133,9 @@ def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGr
         
         # status backup
         next_curr_t = time_add(curr_t, duation)
-        next_t = min(next_curr_t, next_timer_event)
-        if comm_queue:
-            next_t = min(next_t, comm_queue.peek_next_time())
-        # A transfer can keep the simulation alive across the final boundary.
-        # Once there, allow its successors to run without reselecting end_t.
-        if time_lt(curr_t, end_t):
-            next_t = min(next_t, end_t)
-        elif next_t == float("inf"):
-            break
-        curr_t, pred_t = next_t, curr_t
+        curr_t, pred_t = min(next_curr_t, next_timer_event, elim_nume_error(sim_hp * T_hp)), curr_t
         assert curr_t != pred_t
-        if time_eq(curr_t, end_t) and not comm_queue:
+        if time_eq(curr_t, sim_hp * T_hp):
             break
         if curr_t == next_timer_event:
             _, event_type = event_t.confirm_next_event(pred_t)

@@ -124,58 +124,6 @@ def test_mesh_prices_actual_changes_and_checks_memory():
     assert mesh.mapper.current_allocation == other
 
 
-def test_real_hardware_drives_comm_queue_and_dynamic_switches(monkeypatch):
-    from approach import approach_Eq, approach_def
-    from approach.approach_def import GlobalEvent_t, MyGraph
-    from approach.approach_sched import PartitionConfig, acc_p_factory
-    from approach.approach_sim import run_simulation
-
-    # Preserve sub-microsecond switch durations in the event clock.
-    monkeypatch.setattr(approach_Eq, "unit_align", False)
-    monkeypatch.setattr(approach_def, "REALLOC_DISABLED", False)
-    ops = {"t0": ["t1"], "t1": ["t2"], "t2": []}
-    attrs = {
-        task: dict(exp_comp_t=load, exp_io_t=0.0, base_size=1, ert=0.0, ddl=ddl)
-        for task, load, ddl in [("t0", 1, 10), ("t1", 1, 10), ("t2", 2, 4)]
-    }
-    graph = MyGraph({}, ops, {}, attrs, {})
-    noc = aggregate_model(([0, 64], [256, 32]))
-    mapper = Tile2DMeshMapper(2, 2)
-    backend = CompositeHardwareBackend(
-        comm_backend=NoCCommAdapter(noc, default_payload_bytes=64),
-        realloc_backend=MeshReallocAdapter(mapper),
-    )
-    assert isinstance(backend, ExecutionBackend)
-    queue = CommEventQueue()
-    cfg = PartitionConfig(
-        1, [4], [1.0], graph, mapped_node_list=[list(ops)], swt_lat_list=[0.1],
-        exec_backend=backend, comm_queue=queue,
-    )
-    stats = Mock()
-    processors = acc_p_factory("reserv", cfg, stats)
-    run_simulation(processors, GlobalEvent_t([(0.0, "external")]), graph, T_hp=10.0)
-
-    assert not queue and not graph
-    ready = dict(call.args for call in stats.record_task_start.call_args_list)
-    finished = dict(call.args[1:] for call in stats.record_task_finish.call_args_list)
-    assert list(finished) == ["t0_0", "t1_0", "t2_0"]
-    assert ready["t1_0"] > finished["t0_0"]
-    assert ready["t1_0"] - finished["t0_0"] == pytest.approx(64 / 256)
-    # The first injection leaves the link draining at 32 B/s until t1 finishes.
-    backlog = 64 - 32 * (finished["t1_0"] - finished["t0_0"])
-    assert 0 < backlog < 64
-    second_bw = 256 + (32 - 256) * backlog / 64
-    assert ready["t2_0"] - finished["t1_0"] == pytest.approx(64 / second_bw)
-    # Reservation starts t0 at time zero. Subsequent releases need 1 then 2
-    # tiles, both smaller than the partition and different from swt_lat_list.
-    per_tile = GLB_BUFFER_SIZE_PER_CORE / BW_DRAM
-    switches = [call.args[1] for call in stats.record_realloc.call_args_list]
-    assert switches == pytest.approx([per_tile, 2 * per_tile])
-    assert len(mapper.current_allocation["t2_0"]) == 2
-    expected = 3 + 64 / 256 + 64 / second_bw + 3 * per_tile
-    assert finished["t2_0"] == pytest.approx(expected, abs=1e-12)
-
-
 def test_performance_compute_adapter_matches_predict_and_advance():
     from approach.exec_backend import ComputeBackend, TaskExecSpec, TaskExecState
     from approach.hw_adapters import PerformanceComputeAdapter, create_execution_backend
@@ -204,27 +152,3 @@ def test_performance_compute_adapter_matches_predict_and_advance():
     with pytest.raises(ValueError):
         create_execution_backend("unknown")
 
-
-def test_hw_factory_drives_run_simulation_with_performance_compute(monkeypatch):
-    from approach import approach_Eq, approach_def
-    from approach.approach_def import GlobalEvent_t, MyGraph
-    from approach.approach_sched import PartitionConfig, acc_p_factory
-    from approach.approach_sim import run_simulation
-    from approach.exec_backend import CommEventQueue
-    from approach.hw_adapters import create_execution_backend
-
-    monkeypatch.setattr(approach_Eq, "unit_align", False)
-    monkeypatch.setattr(approach_def, "REALLOC_DISABLED", True)
-    ops = {"t0": []}
-    attrs = {"t0": dict(exp_comp_t=1.0, exp_io_t=0.0, base_size=1, ert=0.0, ddl=10.0)}
-    graph = MyGraph({}, ops, {}, attrs, {})
-    backend = create_execution_backend("hw", cap_list=[2], var_sl=0.2, var_ld=1.0, lat_jitter=0.0)
-    cfg = PartitionConfig(
-        1, [2], [1.0], graph, mapped_node_list=[["t0"]], swt_lat_list=[0.0],
-        exec_backend=backend, comm_queue=CommEventQueue(),
-    )
-    stats = Mock()
-    procs = acc_p_factory("reserv", cfg, stats)
-    run_simulation(procs, GlobalEvent_t([(0.0, "external")]), graph, T_hp=10.0)
-    finished = dict(call.args[1:] for call in stats.record_task_finish.call_args_list)
-    assert finished["t0_0"] == pytest.approx(1.0 / 0.8)

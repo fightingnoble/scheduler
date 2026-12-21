@@ -33,8 +33,7 @@ def main():
         swt_lat = trasfer_realloc_as_task(BW_DRAM, partition_size[i], GLB_BUFFER_SIZE_PER_CORE, time_norm_factor)
         swt_lat_list.append(swt_lat)
 
-    backend_mode = getattr(args, 'exec_backend', 'ideal')
-    partition_kwargs = dict(
+    partition_cfg = PartitionConfig(
         num_partitions=num_partitions,
         cap_list=partition_size,
         base_pwr_list=flops_per_core,
@@ -44,12 +43,6 @@ def main():
         G=G,
         T_hp=T_hp,
     )
-    if backend_mode != 'ideal':
-        from approach.exec_backend import CommEventQueue
-        from approach.hw_adapters import create_execution_backend
-        partition_kwargs['exec_backend'] = create_execution_backend(backend_mode, cap_list=partition_size)
-        partition_kwargs['comm_queue'] = CommEventQueue()
-    partition_cfg = PartitionConfig(**partition_kwargs)
 
     # Initialize simulation events based on the policy
     int_event_t = initialize_events(policy, G, TSMap_list)

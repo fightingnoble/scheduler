@@ -3,14 +3,11 @@ import networkx as nx
 from itertools import chain
 from queue import Queue
 from collections import OrderedDict
-from typing import Any, Callable, Set, List, Optional
+from typing import Any, Callable, Set, List
 from utils import elim_nume_error
 
 import numpy as np
 import time
-from .exec_backend import (
-    CommEventQueue, ExecutionBackend, IdealExecutionBackend, TaskExecSpec, TaskExecState,
-)
 from .approach_Eq import sim_comp_time, update_task_progress, cal_load, time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
 import re
 
@@ -140,29 +137,6 @@ class MyGraph(nx.DiGraph):
         self.remove_edges_from([(node, succ) for succ in self.successors(node)])
         self.remove_node(node)
         
-    def begin_async_finish(self, src_node: str, n_edges: int):
-        if not hasattr(self, "_pending_out_edges"):
-            self._pending_out_edges = {}
-        pending = set(self.successors(src_node))
-        assert len(pending) == n_edges
-        self._pending_out_edges[src_node] = pending
-
-    def mark_edge_arrived(self, src_node: str, dst_node: str):
-        """Release one dependency, retaining the source until its last transfer."""
-        pending = getattr(self, "_pending_out_edges", {}).get(src_node)
-        if not pending or dst_node not in pending:
-            return
-        pending.remove(dst_node)
-        if self.has_edge(src_node, dst_node):
-            self.remove_edge(src_node, dst_node)
-            if dst_node in self.n_pred_map:
-                self.n_pred_map[dst_node] -= 1
-        if not pending:
-            del self._pending_out_edges[src_node]
-            if src_node in self:
-                # All edges are gone, so mark_finish only cleans up the source.
-                self.mark_finish(src_node)
-
     def mark_ready(self, node):
         self.n_pred_map.pop(node)
     
@@ -553,12 +527,8 @@ class Sen_p(BaseProcessor):
         return duation_sen_p
 
 class Acc_p(BaseProcessor):
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None,
-                 backend: Optional[ExecutionBackend] = None, comm_queue: Optional[CommEventQueue] = None):
+    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None):
         super(Acc_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector)
-        self.backend = backend if backend is not None else IdealExecutionBackend()
-        self.comm_queue = comm_queue
-        self._realloc_plan = None
 
         # all keys in res_map should be in running
         # running: records the remaining load of task that is selected to be issued, including the system task "R"
@@ -606,23 +576,6 @@ class Acc_p(BaseProcessor):
                 yield (node, rem)
 
 
-    def _exec_spec(self, pid: str) -> TaskExecSpec:
-        return TaskExecSpec(pid, self.running[pid], self.G_ptr.nodes[pid].get('exp_io_t', 0.0))
-
-    def _finish_task(self, pid: str, curr_t: float):
-        successors = list(self.G_ptr.successors(pid))
-        transfers = self.backend.schedule_transfers(pid, successors, curr_t)
-        if self.comm_queue is None or all(tr.arrival_time <= curr_t for tr in transfers):
-            self.G_ptr.mark_finish(pid)
-            return
-
-        self.G_ptr.begin_async_finish(pid, len(successors))
-        for tr in transfers:
-            if tr.arrival_time <= curr_t:
-                self.G_ptr.mark_edge_arrived(pid, tr.dst_task)
-            else:
-                self.comm_queue.push(tr)
-
     def update_run(self, pred_t, curr_t) -> bool:
         """
         Updates the remaining workload for running tasks and checks for finishing events.
@@ -658,19 +611,14 @@ class Acc_p(BaseProcessor):
             # 先处理所有任务，累积实际使用的负载
             total_used_load = 0.0
             for node in list(self.res_map.keys()):
-                spec = self._exec_spec(node)
-                step = self.backend.advance(
-                    spec, self.res_map[node], self.base_pwr, curr_t - pred_t,
-                    TaskExecState(spec.flops, spec.exp_io_t),
-                )
-                delta_load = step.consumed_load
+                rem_load, delta_load = update_task_progress(self.running[node], curr_t - pred_t, self.res_map[node], self.base_pwr)
                 total_used_load += delta_load
                 
                 # info collector, schedule-unrelated
                 if self.stats_collector:
                     self.stats_collector.record_compute_progress(node, elim_nume_error(curr_t - pred_t), delta_load)
 
-                if step.finished:
+                if rem_load <= 0:
                     # 检查是否超时
                     is_timeout = time_gt(curr_t, self.G_ptr.ddl_map[node])
                     if is_timeout:
@@ -681,15 +629,13 @@ class Acc_p(BaseProcessor):
                         # 任务完成的时候记录：完成时间-offset
                         self.stats_collector.record_task_finish(self.G_ptr, node, curr_t)
                     
-                    self._finish_task(node, curr_t)
+                    self.G_ptr.mark_finish(node)
                     new_complete_flag |= True
                     self.running.pop(node)
                     self.res_map.pop(node)
                     print_if_verbose(f"\t[{self.id}] Task {node} finishes at {curr_t}") 
                 else:
-                    self.running[node] = step.state.remaining_load
-                    if step.state.remaining_io_t != spec.exp_io_t:
-                        self.G_ptr.nodes[node]['exp_io_t'] = step.state.remaining_io_t
+                    self.running[node] = rem_load
             
             # 循环结束后，记录 idle
             # idle = 总容量 - 实际使用的负载
@@ -769,21 +715,14 @@ class Acc_p(BaseProcessor):
         else:
             realloc = self.trigger_cond(new_comp, new_ready_list, curr_t)
 
-        # 复用触发阶段计算的分配方案，确保切换开销与实际分配一致。
-        if realloc and self._realloc_plan is not None:
-            alloc_map_curr, _elapsed, swt_lat = self._realloc_plan
-            self._realloc_plan = None
-        else:
-            if realloc:
-                _t0 = time.perf_counter()
-            alloc_map_curr = self.alloc_fn(curr_t, realloc)
-            if self.stats_collector and realloc:
-                _elapsed = time.perf_counter() - _t0
-                swt_lat = self.swt_lat
+        if realloc:
+            _t0 = time.perf_counter()
+        alloc_map_curr = self.alloc_fn(curr_t, realloc)
         # info collector, schedule-unrelated
         # 记录任务开始统计（当任务进入ready队列时）
         if self.stats_collector and realloc:
-            self.stats_collector.record_sched_overhead(self.id, _elapsed, swt_lat)
+            _elapsed = time.perf_counter() - _t0
+            self.stats_collector.record_sched_overhead(self.id, _elapsed, self.swt_lat)
             # all running and incomming tasks undergo reallocation
             self.stats_collector.record_realloc_num(self.id, list(set(self.res_map.keys()) | set(alloc_map_curr.keys())))
         self.res_map.clear()
@@ -818,14 +757,29 @@ class Acc_p(BaseProcessor):
             duation_acc_p = sim_comp_time(self.running["R"], 1, 1)
         else:
             # predict the next event in this queue
-            actual_running = []
-            for pid, cores in self.res_map.items():
-                if cores > 0:
-                    spec = self._exec_spec(pid)
-                    actual_running.append(self.backend.predict_next_completion(
-                        spec, cores, self.base_pwr, TaskExecState(spec.flops, spec.exp_io_t),
-                    ))
+            actual_running = [sim_comp_time(
+                        self.running[pid], 
+                        self.res_map[pid], 
+                        self.base_pwr,
+                        self.G_ptr.nodes[pid].get('exp_io_t', 0.0)
+                    ) for pid in self.res_map if self.res_map[pid] > 0]
             if not actual_running:
                 return float("inf")
             duation_acc_p = min(actual_running)
         return duation_acc_p
+
+# latency model: 
+# 总执行时间分解为三个关键组成部分来建模延迟（执行时间）：计算、访存/传输和调度。
+
+# 首先，资源分配过程是不aware 访存延迟和调度开销这些运行时数据的。调度器能看到的只有分区内带宽和tile两种资源。
+# 任务的计算延迟：
+# （NN 任务）等价算数操作数量*非阻塞执行时间占比/设备算力FLOPS 
+# （其他程序）指令数量*CPI/CPU频率
+# 为了同一抽象，这里统一为，
+# 计算延迟=架构无关的操作数量/使用算力/(1-通信时间占比)
+
+# 任务初始定义：基准指令数
+# 设备定义：单位计算单元算力，计算单元容量
+# 运行时参数：通信延迟占比
+
+
