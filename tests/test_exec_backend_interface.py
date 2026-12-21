@@ -8,7 +8,11 @@ from unittest.mock import Mock
 import pytest
 
 from modeling.hardware.approach_Eq import (
+    cal_cost,
+    cal_load,
+    estimate_resource_requirement,
     sim_comp_time,
+    trasfer_realloc_as_task,
     update_task_progress,
 )
 from modeling.hardware.exec_backend import (
@@ -24,7 +28,7 @@ from modeling.hardware.exec_backend import (
 )
 
 
-class _DelayedMockBackend:
+class _DelayedMockBackend(IdealExecutionBackend):
     """Minimal non-ideal backend verifying delayed comm and phased compute."""
 
     def __init__(self, comm_delay: float):
@@ -98,6 +102,11 @@ def test_ideal_backend_matches_approach_eq():
     assert step.state.remaining_load == expected_load
     assert step.consumed_load == expected_consumed
     assert step.finished is False
+
+    assert backend.estimate_cores(10.0, 3.0, 2.0, 0.5) == estimate_resource_requirement(10.0, 3.0, 2.0, 0.5)
+    assert backend.task_load(4.0, 2.0) == cal_load(4.0, 2.0)
+    assert backend.compute_cost(1.5, 4, 0.5) == cal_cost(1.5, 4, 0.5)
+    assert backend.realloc_latency(8, 2.0, 256.0, 1024.0) == trasfer_realloc_as_task(256.0, 8, 1024.0, 2.0)
 
     transfers = backend.schedule_transfers("t0", ["t1", "t2"], 3.0, {"t1": 64.0})
     assert [(tr.dst_task, tr.arrival_time, tr.payload_bytes) for tr in transfers] == [

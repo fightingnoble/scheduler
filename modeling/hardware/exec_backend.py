@@ -12,10 +12,15 @@ import heapq
 from dataclasses import dataclass, field
 from typing import Dict, List, Protocol, Sequence, runtime_checkable
 
+from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from modeling.hardware.approach_Eq import (
+    cal_cost,
+    cal_load,
     elim_nume_error,
+    estimate_resource_requirement,
     sim_comp_time,
     time_ltq,
+    trasfer_realloc_as_task,
     update_task_progress,
 )
 
@@ -102,6 +107,31 @@ class ComputeBackend(Protocol):
         state: TaskExecState,
     ) -> StepAdvanceResult: ...
 
+    def estimate_cores(
+        self,
+        task_load: float,
+        slack_time: float,
+        base_power: float,
+        exp_io_t: float = 0.0,
+    ) -> int: ...
+
+    def task_load(self, exp_comp_t: float, base_size: float) -> float: ...
+
+    def compute_cost(
+        self,
+        elapsed_time: float,
+        allocated_cores: int,
+        base_power: float,
+    ) -> float: ...
+
+    def realloc_latency(
+        self,
+        partition_cap: int,
+        time_norm_factor: float = 1.0,
+        dram_bw: float = BW_DRAM,
+        tile_buffer_size: float = GLB_BUFFER_SIZE_PER_CORE,
+    ) -> float: ...
+
 
 @runtime_checkable
 class CommBackend(Protocol):
@@ -178,6 +208,39 @@ class IdealExecutionBackend:
             ),
             consumed_load=consumed,
             finished=finished,
+        )
+
+    def estimate_cores(
+        self,
+        task_load: float,
+        slack_time: float,
+        base_power: float,
+        exp_io_t: float = 0.0,
+    ) -> int:
+        return estimate_resource_requirement(
+            task_load, slack_time, base_power, exp_io_t=exp_io_t
+        )
+
+    def task_load(self, exp_comp_t: float, base_size: float) -> float:
+        return cal_load(exp_comp_t, base_size)
+
+    def compute_cost(
+        self,
+        elapsed_time: float,
+        allocated_cores: int,
+        base_power: float,
+    ) -> float:
+        return cal_cost(elapsed_time, allocated_cores, base_power)
+
+    def realloc_latency(
+        self,
+        partition_cap: int,
+        time_norm_factor: float = 1.0,
+        dram_bw: float = BW_DRAM,
+        tile_buffer_size: float = GLB_BUFFER_SIZE_PER_CORE,
+    ) -> float:
+        return trasfer_realloc_as_task(
+            dram_bw, partition_cap, tile_buffer_size, time_norm_factor
         )
 
     def schedule_transfers(

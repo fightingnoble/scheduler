@@ -188,3 +188,55 @@ def test_performance_compute_adapter_split_step_matches_single_step():
     done = adapter.advance(spec, 2, 2.5, final_dt, state)
     assert done.finished
     assert consumed + done.consumed_load == pytest.approx(spec.flops, abs=1e-12)
+
+
+def test_comm_adapter_backlog_and_clock():
+    comm = NoCCommAdapter(aggregate_model(([0, 100], [20, 10])), default_payload_bytes=50)
+    assert comm.backlog_bytes == 0.0
+    comm.schedule_transfers("a", ["b"], 2.0, {"b": 80})
+    assert comm.backlog_bytes == pytest.approx(80.0)
+    comm.advance_clock(4.0)
+    assert comm.backlog_bytes < 80.0
+
+
+def test_memmap_memory_hook_and_factory_integration():
+    from modeling.hardware.hw_adapters import MemMapMemoryHook, create_execution_backend
+
+    hook = MemMapMemoryHook(capacity_bytes=16, task_bytes={"a": 6, "b": 10, "c": 4}, strategy="best_fit")
+    assert isinstance(hook, object)
+    layout = hook.plan_layout(["a", "b"])
+    assert layout == {"a": 0, "b": 6}
+    assert hook.check_memory_feasible("p0", ["a", "b"])
+    assert not hook.check_memory_feasible("p0", ["a", "b", "c"])
+
+    mesh = MeshPlacementAdapter(Tile2DMeshMapper(2, 2), memory_hook=hook)
+    assert mesh.occupied_tiles == 0
+    assert mesh.check_memory_feasible("p0", ["a", "b"])
+    assert not mesh.check_memory_feasible("p0", ["a", "b", "c"])
+    mesh.apply_placement("p0", {}, {"a": 2})
+    assert mesh.occupied_tiles == 2
+    mesh.reset()
+    assert mesh.occupied_tiles == 0
+
+    hw = create_execution_backend(
+        "hw",
+        cap_list=[4],
+        var_sl=0.2,
+        var_ld=1.0,
+        lat_jitter=0.0,
+        task_bytes={"a": 6, "b": 10, "c": 4},
+        buffer_capacity_bytes=16,
+        memory_mode="memmap",
+    )
+    assert isinstance(hw, ExecutionBackend)
+    assert hw.check_memory_feasible("p0", ["a", "b"])
+    assert not hw.check_memory_feasible("p0", ["a", "b", "c"])
+    assert hw.estimate_cores(8.0, 2.5, 2.0) == 2
+    assert hw.task_load(2.0, 3.0) == 6.0
+    assert hw.compute_cost(2.0, 3, 0.5) == 3.0
+    assert hw.realloc_latency(4, 1.0, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE) == pytest.approx(
+        4 * GLB_BUFFER_SIZE_PER_CORE / BW_DRAM
+    )
+    assert hw.apply_placement("p0", {}, {"a": 2})["moved_tiles"] == 2
+    with pytest.raises(ValueError):
+        create_execution_backend("hw", cap_list=[4], task_bytes={"a": 1}, memory_mode="invalid")

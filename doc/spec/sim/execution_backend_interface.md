@@ -28,10 +28,15 @@
 ```python
 predict_next_completion(spec, allocated_cores, base_power, state) -> float
 advance(spec, allocated_cores, base_power, elapsed_time, state) -> StepAdvanceResult
+estimate_cores(task_load, slack_time, base_power, exp_io_t=0.0) -> int
+task_load(exp_comp_t, base_size) -> float
+compute_cost(elapsed_time, allocated_cores, base_power) -> float
+realloc_latency(partition_cap, time_norm_factor=1.0, dram_bw=..., tile_buffer_size=...) -> float
 ```
 
-- `spec`（`TaskExecSpec`）在任务实例生命周期内不可变，不存放剩余负载。
-- `state`（`TaskExecState`）保存全部动态进度：`remaining_load`、`remaining_io_t` 及一次性固定延迟余量 `remaining_overhead_t`。
+- 调度层统一通过注入的 `ComputeBackend` 对象调用上述方法，避免直接导入散落的公式函数。
+- `spec`（`TaskExecSpec`）不可变；`state`（`TaskExecState`）保存 `remaining_load`、`remaining_io_t` 与一次性固定延迟余量 `remaining_overhead_t`。
+- `realloc_latency()` 仅返回分区级静态保守上界（见 [重分配切换延迟建模规范](../model/reallocation_latency_spec.md)）。
 - 资源条件不变时，硬件计算模型必须满足分段推进与一次推进结果等价。
 
 ### 2.2 通信接口（`CommBackend`，必选）
@@ -52,7 +57,7 @@ check_memory_feasible(partition_id, active_tasks) -> bool
 ```
 
 - `apply_placement()` 同步物理 Tile 占用并返回 `{"allocation": ..., "moved_tiles": ...}`；容量不足时原子拒绝且不修改原映射。
-- `check_memory_feasible()` 返回字节级 SRAM 容量是否满足当前并发任务。
+- `check_memory_feasible()` 返回字节级 SRAM 容量（`BufferMemoryHook` 或连续地址空间 `MemMapMemoryHook`）是否满足当前并发任务。
 - 该钩子仅用于离线/专项物理约束校验，**不参与计算重分配阻塞时长**。
 
 ## 3. 未来外部仿真器演进契约（预留）
