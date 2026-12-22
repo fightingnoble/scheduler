@@ -19,7 +19,8 @@ python -m scripts.abla_exp_runner --case 1 --dry_run
 # 运行活跃回归测试套件
 python -m pytest -q
 
-# 运行标准工程检查工具（依赖图 / 未用导入 / 文档链接 / 4 策略 E2E 基线）
+# 运行标准工程检查工具（硬件边界守卫 / 依赖图 / 文档链接 / 4 策略 E2E 基线）
+python scripts/repo_check.py hw-boundary
 python scripts/repo_check.py deps
 python scripts/repo_check.py links
 ```
@@ -39,6 +40,7 @@ python scripts/repo_check.py links
 
 | 我想…… | 看这里 |
 | --- | --- |
+| 查看重构任务实时上下文、硬约束与原版对拍快照 | [doc/dev/refactor_handoff.md](doc/dev/refactor_handoff.md) |
 | 理解模块划分、主链路与底层资产现状（代码解读） | [doc/ARCHITECTURE.md](doc/ARCHITECTURE.md) |
 | 查看调度层与执行仿真层的接口契约（Spec） | [doc/spec/sim/execution_backend_interface.md](doc/spec/sim/execution_backend_interface.md) |
 | 查看后端接入的技术路线与设计思路（实现方案） | [doc/dev/execution_backend_plan.md](doc/dev/execution_backend_plan.md) |

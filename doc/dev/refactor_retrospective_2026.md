@@ -1,5 +1,7 @@
 # 2026 代码整理复盘与待决策项
 
+实时上下文、硬约束与原版对拍快照请优先阅读 [重构任务上下文交接](./refactor_handoff.md)。
+
 ## 1. 跑偏原因与经验
 
 前期整理失控主要源于缺少顶层模块划分时，旧 Agent 过度谨慎制造了三类自造复杂度：
@@ -8,7 +10,7 @@
 - 为避免删除而拆出的 21 个分散 `*_unused.py` / `*_old.py` 碎片与 12 个专测死碎片的测试；
 - 多个仅 3 行的 `import *` 转发壳，造成旧运行时内部反向引用自身。
 
-本次做法改为：先定模块边界与依赖图，用 git tag 承担回退，把反复用到的校验脚本沉淀成 `scripts/repo_check.py`，按复杂度从低到高逐批收口并在每批跑完测试和 E2E 核对。
+本次做法改为：先定模块边界与依赖图，用 git tag 承担回退，把反复用到的校验脚本沉淀成 `scripts/repo_check.py`，按复杂度从低到高逐批收口并在每批跑完测试、边界守卫和 E2E/原版日志对拍。
 
 ## 2. 已真实改完并实测通过的内容
 
@@ -22,22 +24,30 @@
 | T1 合并过碎文件（`f785fb2`） | 删除 `sched/global_sched.py` 门面壳；`scheduling_table_event.py` 合回 `scheduling_table.py`；`graph_breakdown.py` 合入 `slack_estim.py`；归档死对象 `model/position_table.py`。 |
 | T2 打破通配链与移除空壳 `Monitor`（`c736880`） | 活跃文件改为直接从定义模块导入旧辅助函数；移除离线装箱中从未使用的 `Monitor` 构造与透传；移除 Guided Split 的 4 个旧运行时空参数，`global_sched_alloc.py` 对 `sched/runtime_legacy/` 降为 0 依赖。 |
 | T3 核心模块 Simplify（`8ab159b`） | 清理 9 个核心文件中的大段死注释、搬迁日志头与局部死变量，净减 393 行，AST 与 E2E 验证零行为变化。 |
-| T4 底层硬件 Bug 修复与适配器（`9d8c85f`） | 修复 `model/noc.py`（`typing.Union` + 积压消耗）、`model/buffer.py`（满容量准入 + 无引用回收 + 容量守恒）、`mapper/mem_planner.py`（切分顺序 + 左合并 + best/worst-fit 索引）、`tile_2d_mesh_mapper_fixed.py`（多轮分配互斥）；新增 `approach/hw_adapters.py` 与 8 个单测/主循环集成测试。 |
-| T5 纯编程 Bug 修复（`32c7dcb`） | 修复 `sched/bin_ops.py` 3 处生成器耗尽并返回 `iter(())`；修复 `sim_main.py` scratch 与非 fixcore Repack 零放置/空集合误报成功；修复 `pre_alloc_new.py` 0 核分配判成功与负 `slack` 公式；新增 `tests/test_repack_bugs.py`（5 passed）。 |
-| 文档分层重写与同步（`e1d4350` 等） | 拆分 Spec（`doc/spec/sim/execution_backend_interface.md`）、实现方案（`doc/dev/execution_backend_plan.md`）与代码解读（`doc/ARCHITECTURE.md`），并同步 `README.md`、`CLAUDE.md` 与 `doc/spec/readme.md`。 |
+| T4 底层硬件 Bug 修复与适配器（`9d8c85f`） | 修复 `model/noc.py`、`model/buffer.py`、`mapper/mem_planner.py`、`tile_2d_mesh_mapper_fixed.py`；新增 `hw_adapters.py` 与单测/集成测试。 |
+| T5 纯编程 Bug 修复（`32c7dcb`） | 修复 `sched/bin_ops.py` 3 处生成器耗尽；修复 `sim_main.py` scratch 与非 fixcore Repack 零放置/空集合误报成功；修复 `pre_alloc_new.py` 0 核分配判成功与负 `slack` 公式；新增 `tests/test_repack_bugs.py`。 |
+| 无环化、离线贪心隔离与选择器收口（`9f18f86`–`4e5c55a`） | 合并小模块打破所有循环 SCC（`BIDIR 6→0`, `SCC 3→0`）；隔离 `offline_greedy` 与选择器；归档旧目录至 `trash/`。 |
+| 目录重组与配置拆分（`77f5969`–`168533a`） | 分离 `offline/`（`sched`、`sim_main`、`task`、`support`）与 `approach/`；`model/` 重命名为 `modeling/` 并建 `modeling/hardware/`；`global_var.py` 拆入 `cfgs/hardware/`、`cfgs/case_names.py`、`paths.py`、`offline/offline_vars.py`；撤回侵入式后端胶水（备份于 `cb50607`）。 |
+| 重分配切换延迟 Spec 收口（`b672281`–`029c9a9`） | 明确切换开销使用分区级保守上界 `swt_lat`，从后端协议中移除动态切换定价。 |
+| v2 接口 Spec（`2379a52`） | 定稿 `doc/spec/sim/execution_backend_interface.md`：4 协议边界，明确取消 `ExecutionEngine`。 |
+| v2 协议、适配器与统一 1D/2D 映射（`4201583`） | 抽离 `modeling/sim_time.py`、`modeling/workload_dist.py`；实现 4 协议、`LinearPlanningModel`、`LegacyContextModel` 与统一的 `LinearCorePlacementAdapter` / `MeshPlacementAdapter`。 |
+| `approach/` 与 `offline/` 零漂移迁移（`e4befb7`） | 双层全部改走 v2 对象化协议调用，移除 v1 过渡别名；`PYTHONHASHSEED=0` 下 16/16 E2E 与 `4201583` 逐项一致。 |
+| Bug B 修复与 AST 边界守卫（`52a1d4b`） | 独立修复旧动态路径 `seconds-as-bytes`；新增 `scripts/repo_check.py hw-boundary` 及测试，阻止绕过接口直引硬件公式或常量。 |
+| 历史 `.pkl` 兼容与 7 用例原版对拍（`872633b`） | `utils.py:load_pickle()` 增加旧模块路径重映射；`approach_sim.py` `case1`–`case7` 与原版 `d5bfda5` 逐行对拍全通过（`case1` 仅 `10`/`10.0` 格式差异，`case2`–`case7` 共 25,498 行 `exact_diff=0`）。 |
 
 量化前后对比：
 
-| 指标 | 剥离前（`2325ebc`） | 当前 | 变化 |
+| 指标 | 剥离前（`2325ebc`） | 当前（`872633b`） | 变化 |
 | --- | --- | --- | --- |
-| 跟踪文件总数 | 392 | 283 | 净减 109 个 |
 | 元治理文件 | ~3.65 MB / 110 个 | 0 | 全部移除 |
-| 活跃 `.py` 文件数 | 77（块 1 前） | 73（含新增 `hw_adapters.py`） | -4 |
-| 跨文件 AST 依赖边 | 240（块 1 前） | 214 | -26 |
-| `global_sched_alloc.py` 出度 / 旧运行时边 | 20 / 2 | 8 / 0 | -12 / 归零 |
-| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `42 passed, 0 failed, 0 xfailed` | 全绿 |
+| 活跃 `.py` 文件数 | 77（块 1 前） | 75 | -2（含 v2 协议/适配器/中性建模拆分） |
+| 跨文件 AST 依赖边 | 240（块 1 前） | 235 | -5 |
+| 双向依赖 / 循环 SCC | 6 / 3 | 0 / 0 | 全部归零 |
+| `approach/` ↔ `offline/` 跨层依赖 | — | 0 / 0 | 完全隔离 |
+| `hw-boundary` AST 违例 | — | 0 | 守卫生效 |
+| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `64 passed, 9 warnings` | 全绿 |
 
-关键回退锚点：`archive/test_pipeline-20260612`（`d5bfda5`）、`checkpoint/before-simplify-20261220`（`2325ebc`）。
+关键回退锚点：`archive/test_pipeline-20260612`（`d5bfda5`）、`checkpoint/before-simplify-20261220`（`2325ebc`）、`backup/hw-backend-wire-20261221`（`cb50607`）。
 
 ## 3. 未动手、等待你拍板的决策项
 
@@ -50,9 +60,9 @@
    - **B4 候选 bin 筛选策略**：是否允许刚好满足资源需求的候选、是否保留安全余量及排序规则？
    - **B5 备用路径存废**：保留 scratch + 非 fixcore Repack，还是仅保留 Fixcore 作为唯一 Repack 实现？
    - **A5 试分配状态污染**：`check_and_preemt_alloc()` 在返回失败前已提前 `bin.release()` 且未回滚，牵动完整抢占事务设计，需随 B1–B5 决定是重构还是直接下线该路径。
-2. **T6 远端推送与主线合并**：
-   - 本地审计分支 `audit/minimal-from-test_pipeline-20260612` 尚未 `git push`；
-   - `scheduler-integration-20260612`（`master` 基线 `656dbbf`）需决定是选择性 cherry-pick 还是整体迁移。
+2. **T6 主线合并时机**：
+   - `audit/minimal-from-test_pipeline-20260612` 与 `integrate/minimal-to-main-20260612` 已推送至 `github`（截至 `872633b`）；
+   - 仅剩决定何时将 `integrate/minimal-to-main-20260612` 合入 `master`（`656dbbf`）。
 3. **可选后续项**：
-   - `approach/approach_collector.py`（2718 行）内部深度 simplify（本次为保护绘图契约未动）；
-   - 将 `model/performance.py`、`model/resource_agent.py` 适配为非理想 `ComputeBackend`。
+   - **Bug A（`approach_def.py`）**：丢弃非理想状态及 `"R"` 按计算执行，用户已确认暂不改动；
+   - `approach/approach_collector.py`（2718 行）内部深度 simplify（本次为保护绘图契约未动）。
