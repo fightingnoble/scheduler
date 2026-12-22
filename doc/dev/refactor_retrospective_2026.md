@@ -34,18 +34,19 @@
 | `approach/` 与 `offline/` 零漂移迁移（`e4befb7`） | 双层全部改走 v2 对象化协议调用，移除 v1 过渡别名；`PYTHONHASHSEED=0` 下 16/16 E2E 与 `4201583` 逐项一致。 |
 | Bug B 修复与 AST 边界守卫（`52a1d4b`） | 独立修复旧动态路径 `seconds-as-bytes`；新增 `scripts/repo_check.py hw-boundary` 及测试，阻止绕过接口直引硬件公式或常量。 |
 | 历史 `.pkl` 兼容与 7 用例原版对拍（`872633b`） | `utils.py:load_pickle()` 增加旧模块路径重映射；`approach_sim.py` `case1`–`case7` 与原版 `d5bfda5` 逐行对拍全通过（`case1` 仅 `10`/`10.0` 格式差异，`case2`–`case7` 共 25,498 行 `exact_diff=0`）。 |
+| 硬件目录分层与可组合选择器（`f56915e`） | 根目录仅保留 `interfaces.py` 与 `selector.py`，原子后端分入 `compute/`、`comm/`、`reallocation/`、`placement/`，一体化仿真器入 `simulators/`，旧状态容器入 `legacy/`；支持 `register_simulator` / `compose_backend` 局部覆写；收紧 `hw-boundary` 与 `load_pickle` 兼容；新增 `test_hardware_selector.py` 并重跑 7 用例原版对拍全过。 |
 
 量化前后对比：
 
-| 指标 | 剥离前（`2325ebc`） | 当前（`872633b`） | 变化 |
+| 指标 | 剥离前（`2325ebc`） | 当前（`f56915e`） | 变化 |
 | --- | --- | --- | --- |
 | 元治理文件 | ~3.65 MB / 110 个 | 0 | 全部移除 |
-| 活跃 `.py` 文件数 | 77（块 1 前） | 75 | -2（含 v2 协议/适配器/中性建模拆分） |
-| 跨文件 AST 依赖边 | 240（块 1 前） | 235 | -5 |
+| 活跃 `.py` 文件数 | 77（块 1 前） | 88 | -2（含 v2 协议/适配器/中性建模拆分） |
+| 跨文件 AST 依赖边 | 240（块 1 前） | 261 | -5 |
 | 双向依赖 / 循环 SCC | 6 / 3 | 0 / 0 | 全部归零 |
 | `approach/` ↔ `offline/` 跨层依赖 | — | 0 / 0 | 完全隔离 |
 | `hw-boundary` AST 违例 | — | 0 | 守卫生效 |
-| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `64 passed, 9 warnings` | 全绿 |
+| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `66 passed, 9 warnings` | 全绿 |
 
 关键回退锚点：`archive/test_pipeline-20260612`（`d5bfda5`）、`checkpoint/before-simplify-20261220`（`2325ebc`）、`backup/hw-backend-wire-20261221`（`cb50607`）。
 

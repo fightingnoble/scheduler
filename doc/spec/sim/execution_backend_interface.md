@@ -272,6 +272,19 @@ sync_clock(curr_t)
   - BookSim2、Astra-Sim、SystemC 等外部周期级仿真器的时间同步、推进边界和事件交换由时钟桥接机制处理。
 - **当前四类物理建模接口不预置外部仿真器的时钟桥接协议。**
 
+### 4.1 后端分层与一体化仿真器可组合装配
+
+**硬件建模目录将纯接口与按品类实现解耦，同时为多品类一体化仿真器保留独立接入位。**
+
+- **接口与选择器置于顶层**：
+  - `modeling/hardware/interfaces.py` 仅包含纯协议、数据结构与 `CommEventQueue`，不导入硬件常量或具体公式。
+  - `modeling/hardware/selector.py` 提供两类装配入口：单品类独立选择（计算、通信、重分配上界、物理映射、片上存储、旧上下文模型）与一体化多品类仿真器注册表（`register_simulator` / `compose_backend`）。
+- **原子后端按品类归档，一体化仿真器整包存放**：
+  - 按品类替换的原子实现分别归入 `compute/`、`comm/`、`reallocation/`、`placement/`。
+  - 同时覆盖多个品类的内置或外部仿真器整包归入 `simulators/`（避免被拆散），接入时既可整体启用，也可通过 `compose_backend` 对其中任意品类做局部覆写；提取规则优先读取同名属性（`compute_model` 等），否则按运行时协议匹配。
+- **旧动态状态容器隔离于 `legacy/`**：
+  - `buffer.py`、`resource_agent.py` 仅服务 `offline/` 与兼容旧路径；`approach/` 禁止导入 `legacy/`，且 `approach/` 与 `offline/` 均禁止直接导入任何品类子目录或 `simulators/`。
+
 ## 5. 基线冻结与验收标准
 
 ### 5.1 理想基线冻结

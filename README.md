@@ -32,7 +32,7 @@ python scripts/repo_check.py links
 | 入口与公共 | `main_approach.py`, `approach_setup.py`, `utils.py`, `paths.py` | 端到端入口、离线→在线桥接、路径模板与工具 |
 | 事件驱动运行时 | `approach/` | 干净的事件驱动仿真核心：初始化、调度策略、主循环与统计收集 |
 | 离线规划与旧仿真 | `offline/` | 任务建模（`offline/task/`）、规划与装箱（`offline/sched/`）、离线编排（`offline/sim_main.py`）、专用原语（`offline/support/`）与局部常量（`offline/offline_vars.py`） |
-| 硬件与解析建模 | `modeling/`（`hardware/`、`event_gen/`、`optimizer/`、`ref_tdigest.py`） | 硬件执行建模与延迟公式（含 `approach_Eq.py`、`exec_backend.py`、`hw_adapters.py`、`noc.py`、`buffer.py`、`performance.py`、`resource_agent.py`、`mapper/`），以及统计与解析建模 |
+| 硬件与解析建模 | `modeling/`（`hardware/`、`event_gen/`、`optimizer/`、`ref_tdigest.py`） | 硬件建模接口与选择器（`interfaces.py`、`selector.py`）、分类后端（`compute/`、`comm/`、`reallocation/`、`placement/`）、一体化仿真器（`simulators/`）与旧状态容器（`legacy/`），以及统计与解析建模 |
 | 实验、输入与测试 | `scripts/`, `cfgs/`（含 `hardware/`、`case_names.py`、`profiling/`、`graphs/`）, `tests/` | 实验 runner、全局硬件参数/精度/用例名与仿真输入、标准校验 CLI `repo_check.py`、活跃测试与 B10 基线 |
 | 归档与历史 | `trash/`, `old/`, `tests/helpers/` | 已停用文件（含原 `global_var.py`）、微碎片（`old/legacy_fragments/`）与非自动收集历史测试 |
 

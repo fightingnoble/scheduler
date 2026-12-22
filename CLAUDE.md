@@ -9,7 +9,7 @@
 | 重构任务实时交接与硬约束 | `doc/dev/refactor_handoff.md` |
 | 端到端入口 / 离线→在线桥接 | `main_approach.py`, `approach_setup.py`, `offline/sim_main.py` |
 | 事件驱动仿真、策略与统计 | `approach/` |
-| 硬件执行建模、后端协议与适配器 | `modeling/hardware/`（含 `approach_Eq.py`, `exec_backend.py`, `hw_adapters.py`, `noc.py`, `buffer.py`, `performance.py`, `resource_agent.py`, `mapper/`） |
+| 硬件建模接口、选择器、分类后端与一体化仿真器 | `modeling/hardware/`（顶层仅 `interfaces.py`, `selector.py`；子目录 `compute/`, `comm/`, `reallocation/`, `placement/`, `simulators/`, `legacy/`） |
 | 接口规范（Spec）与实现方案 | `doc/spec/sim/execution_backend_interface.md`, `doc/dev/execution_backend_plan.md` |
 | 链级松弛与离线分箱（Split / 离线贪心） | `offline/sched/slack_estim.py`, `offline/sched/global_sched_alloc.py`, `offline/sched/offline_greedy/`, `offline/sched/scheduling_table.py`, `offline/sched/packing_solver/` |
 | 旧逐-cycle 运行时 | `offline/sched/runtime_legacy/` |
@@ -30,7 +30,7 @@
    - 保持 `tests/test_binpack_pipeline_contract.py` 的 Split/Repack 行为基线断言完整。
 4. **导入约定与硬件边界守卫**：
    - 事件驱动模块统一用包路径 `from approach.approach_* import ...`。
-   - 禁止 `approach/` 与 `offline/` 直接导入 `modeling.hardware.approach_Eq`、`modeling.hardware.performance` 或 `cfgs.hardware` 物理常量，必须通过 v2 对象协议访问，由 `scripts/repo_check.py hw-boundary` 强制校验。
+   - 禁止 `approach/` 与 `offline/` 直接导入 `modeling.hardware.{compute,comm,reallocation,placement,simulators}` 或 `cfgs.hardware` 物理常量（`approach/` 额外禁止导入 `legacy/`），只经 `interfaces.py` 与 `selector.py` 访问，由 `scripts/repo_check.py hw-boundary` 强制校验。
    - Split 直接从 `offline.sched.global_sched_alloc` 导入；离线贪心归拢于 `offline.sched.offline_greedy`，经 `OfflinePackSimContext` 与 `Scheduler` 解耦。
    - 旧运行时已收拢为无环链路（`offline/sched/runtime_legacy/`：`sched_utils` → `state_trans` → `sched_fn` → `scheduler_agent`），纯工具函数已并入 `offline.sched.bin_ops`。
 5. **策略与 Repack 约束**：
@@ -46,7 +46,7 @@ conda activate gurobi
 
 python -m pytest -q
 python -m pytest -q tests/test_binpack_pipeline_contract.py
-python -m pytest -q tests/test_exec_backend_interface.py tests/test_hw_adapters.py tests/test_placement_and_comm_v2.py tests/test_repack_bugs.py tests/test_legacy_bug_b_fix.py tests/test_hw_boundary_guard.py tests/test_legacy_pickle_compat.py
+python -m pytest -q tests/test_exec_backend_interface.py tests/test_hw_adapters.py tests/test_placement_and_comm_v2.py tests/test_repack_bugs.py tests/test_legacy_bug_b_fix.py tests/test_hw_boundary_guard.py tests/test_legacy_pickle_compat.py tests/test_hardware_selector.py
 python main_approach.py --help
 python -m scripts.motiv_exp_runner --case 1 --dry_run
 python -m scripts.abla_exp_runner --case 1 --dry_run
