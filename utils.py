@@ -34,13 +34,26 @@ def check_parents_path(save_path):
     if not os.path.exists(dir_path):
         os.makedirs(dir_path)
 
+_LEGACY_PICKLE_MODULE_MAP = {
+    "sched.scheduling_table": "offline.sched.scheduling_table",
+    "model.resource_agent": "modeling.hardware.resource_agent",
+    "model.buffer": "modeling.hardware.buffer",
+    "task.task_agent": "offline.task.task_agent",
+    "model.task_queue_agent": "offline.support.task_queue_agent",
+}
+
+
+class _LegacyModuleUnpickler(pickle.Unpickler):
+    def find_class(self, module, name):
+        return super().find_class(_LEGACY_PICKLE_MODULE_MAP.get(module, module), name)
+
+
 def load_pickle(path):
     try:
         with open(path, "rb") as f:
-            obj = pickle.load(f)
-    except:
+            return _LegacyModuleUnpickler(f).load()
+    except FileNotFoundError:
         raise FileNotFoundError(f"{path} not found")
-    return obj
 
 class Found(Exception):
     pass
