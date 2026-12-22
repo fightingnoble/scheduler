@@ -6,6 +6,7 @@ Subcommands:
   unused-imports  Report unused or duplicate top-level imports in target files.
   links           Verify relative Markdown links in target documentation files.
   e2e-baseline    Run 4-policy fixed-seed E2E simulation and save/compare JSON.
+  hw-boundary     Verify approach/ and offline/ have no bypassed modeling imports.
 """
 
 from __future__ import annotations
@@ -260,6 +261,52 @@ def cmd_e2e_baseline(args: argparse.Namespace) -> int:
     return 0
 
 
+
+FORBIDDEN_HW_MODULES = ("modeling.hardware.approach_Eq", "modeling.hardware.performance")
+FORBIDDEN_HW_CONSTANTS = frozenset({
+    "FLOPS_PER_CORE",
+    "BW_DRAM",
+    "GLB_BUFFER_SIZE_PER_CORE",
+    "AVG_HOP_NUM",
+    "LAT_PER_HOP",
+    "AVG_HEAD_LAT",
+    "BROADCAST_SCALER",
+})
+
+
+def find_hw_boundary_violations() -> list[str]:
+    violations: list[str] = []
+    for rel in _active_py_files():
+        if not rel.startswith(("approach/", "offline/")):
+            continue
+        tree = ast.parse((ROOT / rel).read_text(encoding="utf-8", errors="ignore"), filename=rel)
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Import):
+                for alias in node.names:
+                    if alias.name in FORBIDDEN_HW_MODULES:
+                        violations.append(f"{rel}:{node.lineno}: forbidden import {alias.name}")
+            elif isinstance(node, ast.ImportFrom) and node.module:
+                if node.module in FORBIDDEN_HW_MODULES:
+                    violations.append(f"{rel}:{node.lineno}: forbidden import from {node.module}")
+                elif node.module == "cfgs.hardware":
+                    for alias in node.names:
+                        if alias.name in FORBIDDEN_HW_CONSTANTS:
+                            violations.append(
+                                f"{rel}:{node.lineno}: forbidden hardware constant import {alias.name}"
+                            )
+    return sorted(violations)
+
+
+def cmd_hw_boundary(_args: argparse.Namespace) -> int:
+    violations = find_hw_boundary_violations()
+    if violations:
+        for item in violations:
+            print(f"VIOLATION: {item}")
+        return 1
+    print("OK: zero forbidden modeling/hardware-constant imports in approach/ and offline/")
+    return 0
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(dest="cmd", required=True)
@@ -281,6 +328,9 @@ def main() -> int:
     p_e2e.add_argument("--num-hp", type=int, default=3)
     p_e2e.add_argument("--seed", type=int, default=42)
     p_e2e.set_defaults(func=cmd_e2e_baseline)
+
+    p_hwb = sub.add_parser("hw-boundary", help="Check AST hardware modeling boundary")
+    p_hwb.set_defaults(func=cmd_hw_boundary)
 
     args = parser.parse_args()
     return args.func(args)

@@ -223,7 +223,10 @@ def check_complete(sched:Any, budget_recoder, timestep,
         msg:ContextMsg = _p.msg_cache.pop(0)
         msg.cache_processing(_p)
         _p.event_time = msg.get_timestamp()
-        data = Data(_p.pid, _p.io_time, (0,), "output", curr_t, 1/_p.task.freq, _p.task.period)
+        off_size = _p.required_resource_size * 1/3
+        sample = sched.ctx_model.sample(off_size)
+        data = Data(_p.pid, sample.payload_bytes, (0,), "output", curr_t, 1/_p.task.freq, _p.task.period)
+        data.io_time = sample.latency_s
         data.ctx = msg
         data.cache_data_info()
 
@@ -231,11 +234,7 @@ def check_complete(sched:Any, budget_recoder, timestep,
         # cache the message sending time when the bus is allocated
         data.cache_msg_transfer(curr_t)
 
-        off_size = _p.required_resource_size * 1/3
-        x = (off_size) 
-        data.size = sched.get_ctx_lat(x)
-
-        a_data_pipe.put(data,)
+        a_data_pipe.put(data, curr_t=curr_t)
         # if succ_ctrl is not empty, 
         # redirect print(data.ctx.serialize()) to the trace_file path
         if len(_p.succ_ctrl) and save_trace:

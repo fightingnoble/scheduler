@@ -153,14 +153,13 @@ def data_prefetching(sched:Any, init_p_list, wait_queue:DataPipe, curr_t, bin_id
     for pid in cached_cfg.keys():
         _p = init_p_list[pid]
         msg:ContextMsg = ContextMsg.create_weight_ctx()
-        data = Data(_p.pid, _p.io_time, (0,), "weight")
+        on_size = cached_cfg[pid] * 1/3
+        sample = sched.ctx_model.sample(on_size)
+        data = Data(_p.pid, sample.payload_bytes, (0,), "weight")
+        data.io_time = sample.latency_s
         data.ctx = msg
         data.cache_msg_transfer(curr_t)
-
-        on_size = cached_cfg[pid] * 1/3
-        x = on_size
-        data.size = sched.get_ctx_lat(x)
-        wait_queue.put(data, "unicast", [bin_id,])
+        wait_queue.put(data, "unicast", [bin_id,], curr_t=curr_t)
         _p.set_state("wait")
 
 
