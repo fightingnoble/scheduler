@@ -1,6 +1,6 @@
 from typing import Dict, List, Tuple
 from queue import Queue
-from cfgs.hardware import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
+from modeling.hardware.hw_adapters import LegacyStochasticContextModel
 
 from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
 from modeling.hardware.buffer import Buffer
@@ -191,10 +191,9 @@ class Scheduler(object):
         # bandwidth: 100GB/s
         # direction: off-chip -> on-chip, on-chip -> off-chip
         # latency: 100ns
-        head_latency = AVG_HOP_NUM * LAT_PER_HOP
-        self.ctx_size_gen = jitter_gen_biside(1, {'scale': 0.2, }, size=1, seed=_SchedTab.id)
-        self.roll_size = lambda:(self.ctx_size_gen()+0.8)*GLB_BUFFER_SIZE_PER_CORE
-        self.get_ctx_lat = lambda x=1: self.roll_size()*x/BW_DRAM + head_latency
+        self.ctx_model = LegacyStochasticContextModel(seed=_SchedTab.id)
+        self.roll_size = self.ctx_model.roll_payload_bytes
+        self.get_ctx_lat = lambda x=1: self.ctx_model.sample(x).latency_s
         self.overprovision_rate = exec_t_comp_ratioB
         self.forbid_miss = forbid_miss
         self.trace_path = trace_path

@@ -8,8 +8,9 @@ from cfgs.hardware import elim_nume_error
 
 import numpy as np
 import time
-from modeling.hardware.approach_Eq import time_eq, time_gt, time_gtq, time_lt, time_add, dist_from_dict, Variation
-from modeling.hardware.exec_backend import ComputeBackend, IdealExecutionBackend, TaskExecSpec, TaskExecState
+from modeling.sim_time import time_eq, time_gt, time_gtq, time_lt, time_add
+from modeling.workload_dist import Variation, cal_load, dist_from_dict
+from modeling.hardware.exec_backend import ComputeModel, IdealComputeModel, TaskExecSpec, TaskExecState
 import re
 
 
@@ -303,12 +304,13 @@ class GlobalEvent_t:
 
 class BaseProcessor:
     def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set=None, 
-        stats_collector:Any=None, compute_model:ComputeBackend=None
+        stats_collector:Any=None, compute_model:ComputeModel=None
     ):
         # 统一的基础属性
         self.id = id
         self.base_pwr = base_pwr
-        self.compute_model:ComputeBackend = compute_model if compute_model is not None else IdealExecutionBackend()
+        self.compute_model:ComputeModel = compute_model if compute_model is not None else IdealComputeModel(base_power=base_pwr)
+        self._r_compute_model:ComputeModel = IdealComputeModel(base_power=1.0)
         self.G_ptr = G
         self.cap = cap
         self.mapped_node = set()
@@ -472,7 +474,7 @@ class Sen_p(BaseProcessor):
         and scheduler will determine the which tasks are served, 
         and which processor is responsible for each task. 
     """
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeBackend=None):
+    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeModel=None):
         super(Sen_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector, compute_model=compute_model)
         self.running = dict()
         self.ready = Queue(-1)
@@ -481,7 +483,7 @@ class Sen_p(BaseProcessor):
     def update_run(self, pred_t, curr_t) -> bool:
         for node in list(self.running.keys()):
             step = self.compute_model.advance(
-                TaskExecSpec(node, self.running[node]), 1, self.base_pwr,
+                TaskExecSpec(node, self.running[node]), 1,
                 curr_t - pred_t, TaskExecState(self.running[node]),
             )
             if step.finished:
@@ -500,7 +502,7 @@ class Sen_p(BaseProcessor):
         """
         for node in list(self.mapped_node):
             if time_eq(curr_t, self.G_ptr.nodes[node]["offset"]):
-                load = self.compute_model.task_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
+                load = cal_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
                 if load > 0:
                     self.ready.put((node, load))
                     print_if_verbose(f"\t[{self.id}] src {node} is triggered at {curr_t}")
@@ -532,7 +534,7 @@ class Sen_p(BaseProcessor):
         return duation_sen_p
 
 class Acc_p(BaseProcessor):
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeBackend=None):
+    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeModel=None):
         super(Acc_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector, compute_model=compute_model)
 
         # all keys in res_map should be in running
@@ -597,8 +599,8 @@ class Acc_p(BaseProcessor):
                 f"R should be in running at {curr_t}"
             assert "R" not in self.res_map, \
                 f"R should not be in res_map at {curr_t}"
-            step = self.compute_model.advance(
-                TaskExecSpec("R", self.running["R"]), 1, 1,
+            step = self._r_compute_model.advance(
+                TaskExecSpec("R", self.running["R"]), 1,
                 curr_t - pred_t, TaskExecState(self.running["R"]),
             )
             if step.finished:
@@ -622,7 +624,7 @@ class Acc_p(BaseProcessor):
                 io_t = self.G_ptr.nodes[node].get('exp_io_t', 0.0)
                 step = self.compute_model.advance(
                     TaskExecSpec(node, self.running[node], io_t), self.res_map[node],
-                    self.base_pwr, curr_t - pred_t, TaskExecState(self.running[node], io_t),
+                    curr_t - pred_t, TaskExecState(self.running[node], io_t),
                 )
                 delta_load = step.consumed_load
                 total_used_load += delta_load
@@ -654,7 +656,7 @@ class Acc_p(BaseProcessor):
             # idle = 总容量 - 实际使用的负载
             if self.stats_collector and curr_t > pred_t:
                 dt = curr_t - pred_t
-                total_capacity = self.compute_model.compute_cost(dt, self.cap, self.base_pwr)
+                total_capacity = self.compute_model.capacity(self.cap, dt)
                 idle_load = total_capacity - total_used_load
                 self.stats_collector.record_idle_capacity(idle_load, self.sys_state)
         return new_complete_flag
@@ -686,7 +688,7 @@ class Acc_p(BaseProcessor):
                     # illegal check
                     if node in self.running or node in self.ready:
                         assert False, "task should not be in running or ready queue"
-                    load = self.compute_model.task_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
+                    load = cal_load(self.G_ptr.nodes[node]["exp_comp_t"], self.G_ptr.nodes[node]["base_size"])
                     if load <= 0:
                         self.G_ptr.mark_finish(node)
                         print_if_verbose(f"\t[{self.id}] task {node} is skipped at {curr_t}")
@@ -767,15 +769,14 @@ class Acc_p(BaseProcessor):
     def predict_next(self, curr_t) -> float:
         """Helper to predict the next event duration based on current resource map."""
         if self.sys_state == "R":
-            duation_acc_p = self.compute_model.predict_next_completion(
-                TaskExecSpec("R", self.running["R"]), 1, 1, TaskExecState(self.running["R"]),
+            duation_acc_p = self._r_compute_model.predict_duration(
+                TaskExecSpec("R", self.running["R"]), 1, TaskExecState(self.running["R"]),
             )
         else:
             # predict the next event in this queue
-            actual_running = [self.compute_model.predict_next_completion(
+            actual_running = [self.compute_model.predict_duration(
                         TaskExecSpec(pid, self.running[pid], self.G_ptr.nodes[pid].get('exp_io_t', 0.0)),
                         self.res_map[pid],
-                        self.base_pwr,
                         TaskExecState(self.running[pid], self.G_ptr.nodes[pid].get('exp_io_t', 0.0)),
                     ) for pid in self.res_map if self.res_map[pid] > 0]
             if not actual_running:

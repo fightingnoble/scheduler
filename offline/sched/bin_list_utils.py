@@ -8,6 +8,7 @@ import numpy as np
 
 import matplotlib.colors as mcolors
 from matplotlib import pyplot as plt
+from modeling.hardware.hw_adapters import LinearCorePlacementAdapter
 
 def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int, str], time_step:float = 1e-6,
                     show=False, save=False, save_path="task_layout_compact.pdf", 
@@ -97,104 +98,11 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
                 # the vertical grid at the end of the bar
                 ax.axvline(e, color='black', linestyle='-', linewidth=0.5)
 
-                # update the position dict
-                new_pid = set(rsc_map.keys()) - set(pre_rsc.keys())
-                expired_pid = set(pre_rsc.keys()) - set(rsc_map.keys())
-                old_pid = set(pre_rsc.keys()) - expired_pid
-
-                used_position = []
-                for pid in old_pid:
-                    p_size = rsc_map[pid]
-                    for s, size in zip(*position_dict[pid][:-1]):
-                        e = s + size
-                        used_position += [i for i in range(s, e)]
-
-                # remove the expired task from the position dict
-                for pid in expired_pid:
-                    position_dict.pop(pid)
-                
-                aval_pos = [i for i in range(bin_spatial_size) if i not in used_position]
-                # check if the old task's allocation is changed
-
-                size_plus = []
-                size_minus = []
-                for pid in sorted(old_pid):
-                    old_size = pre_rsc[pid]
-                    new_size = rsc_map[pid]
-                    if new_size > old_size:
-                        size_plus.append(pid)
-                    elif new_size < old_size:
-                        size_minus.append(pid)
-
-                for group in [size_minus, size_plus]:
-                    for pid in group: 
-                        old_size = pre_rsc[pid]
-                        new_size = rsc_map[pid]
-
-                        # release the old position
-                        for s, size in zip(*position_dict[pid][:-1]):
-                            e = s + size
-                            aval_pos += [i for i in range(s, e)]
-                        aval_pos.sort()
-                        # get the start position of the old task
-                        cum_pos = position_dict[pid][0][0]
-                        left_pos = aval_pos[:aval_pos.index(cum_pos)]
-                        # select the leftmost position from cum_pos
-                        interval_picked = aval_pos[aval_pos.index(cum_pos):aval_pos.index(cum_pos)+new_size]
-                        if len(interval_picked) < new_size:
-                            # select the leftmost position from left_pos
-                            interval_picked = left_pos[-(new_size-len(interval_picked)):] + interval_picked
-                        # check if the position is continuous
-                        interval_picked.sort()
-                        # remove selected position from aval_pos
-                        aval_pos = [i for i in aval_pos if i not in interval_picked]
-                        start = [interval_picked[0]]
-                        size = []
-                        for i in range(new_size-1):
-                            if interval_picked[i] != interval_picked[i+1]-1:
-                                size.append(interval_picked[i]-start[-1]+1)
-                                start.append(interval_picked[i+1])
-                        size.append(interval_picked[-1]-start[-1]+1)
-                        position_dict[pid] = [start, size, position_dict[pid][-1]]
-
-                # pick a proper position for the new task in the available position
-                for pid in new_pid:
-                    p_size = rsc_map[pid]
-                    # search for a gap in the available positions that can accommodate the task's new size
-                    gap_start = None
-                    gap_size = 0
-                    for pos in aval_pos:
-                        if gap_start is None:
-                            gap_start = pos
-                        gap_size += 1
-                        if gap_size == p_size:
-                            break
-                        if pos + 1 not in aval_pos:
-                            gap_start = None
-                            gap_size = 0
-
-                    if gap_start is not None and gap_size == p_size:
-                        # allocate the task to the found gap
-                        start = [gap_start]
-                        size = [gap_size]
-                        position_dict[pid] = [start, size, True]
-                        # remove the selected positions from aval_pos
-                        aval_pos = [i for i in aval_pos if not gap_start <= i < gap_start + gap_size]
-                    else:
-                        # select the leftmost position
-                        interval_picked = aval_pos[:p_size]
-                        # check if the position is continuous
-                        interval_picked.sort()
-                        # remove selected position from aval_pos
-                        aval_pos = [i for i in aval_pos if i not in interval_picked]
-                        start = [interval_picked[0]]
-                        size = []
-                        for i in range(p_size-1):
-                            if interval_picked[i] != interval_picked[i+1]-1:
-                                size.append(interval_picked[i]-start[-1]+1)
-                                start.append(interval_picked[i+1])
-                        size.append(interval_picked[-1]-start[-1]+1)
-                        position_dict[pid] = [start, size, True]
+                # update the position dict via unified 1D placement hook
+                LinearCorePlacementAdapter().sync_position_dict(
+                    f"bin_{bin_idx}", position_dict, rsc_map,
+                    core_pool=range(bin_spatial_size), preserve_order=True,
+                )
                 
                 # update the pre_rsc                                                
                 pre_idx = rsc_map_idx
@@ -380,104 +288,11 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
                 # the vertical grid at the end of the bar
                 ax.axvline(e, color='black', linestyle='-', linewidth=0.5)
 
-                # update the position dict
-                new_pid = set(rsc_map.keys()) - set(pre_rsc.keys())
-                expired_pid = set(pre_rsc.keys()) - set(rsc_map.keys())
-                old_pid = set(pre_rsc.keys()) - expired_pid
-
-                used_position = []
-                for pid in old_pid:
-                    p_size = rsc_map[pid]
-                    for s, size in zip(*position_dict[pid][:-1]):
-                        e = s + size
-                        used_position += [i for i in range(s, e)]
-
-                # remove the expired task from the position dict
-                for pid in expired_pid:
-                    position_dict.pop(pid)
-                
-                aval_pos = [i for i in range(bin_spatial_size) if i not in used_position]
-                # check if the old task's allocation is changed
-
-                size_plus = []
-                size_minus = []
-                for pid in sorted(old_pid):
-                    old_size = pre_rsc[pid]
-                    new_size = rsc_map[pid]
-                    if new_size > old_size:
-                        size_plus.append(pid)
-                    elif new_size < old_size:
-                        size_minus.append(pid)
-
-                for group in [size_minus, size_plus]:
-                    for pid in group: 
-                        old_size = pre_rsc[pid]
-                        new_size = rsc_map[pid]
-
-                        # release the old position
-                        for s, size in zip(*position_dict[pid][:-1]):
-                            e = s + size
-                            aval_pos += [i for i in range(s, e)]
-                        aval_pos.sort()
-                        # get the start position of the old task
-                        cum_pos = position_dict[pid][0][0]
-                        left_pos = aval_pos[:aval_pos.index(cum_pos)]
-                        # select the leftmost position from cum_pos
-                        interval_picked = aval_pos[aval_pos.index(cum_pos):aval_pos.index(cum_pos)+new_size]
-                        if len(interval_picked) < new_size:
-                            # select the leftmost position from left_pos
-                            interval_picked = left_pos[-(new_size-len(interval_picked)):] + interval_picked
-                        # check if the position is continuous
-                        interval_picked.sort()
-                        # remove selected position from aval_pos
-                        aval_pos = [i for i in aval_pos if i not in interval_picked]
-                        start = [interval_picked[0]]
-                        size = []
-                        for i in range(new_size-1):
-                            if interval_picked[i] != interval_picked[i+1]-1:
-                                size.append(interval_picked[i]-start[-1]+1)
-                                start.append(interval_picked[i+1])
-                        size.append(interval_picked[-1]-start[-1]+1)
-                        position_dict[pid] = [start, size, position_dict[pid][-1]]
-
-                # pick a proper position for the new task in the available position
-                for pid in new_pid:
-                    p_size = rsc_map[pid]
-                    # search for a gap in the available positions that can accommodate the task's new size
-                    gap_start = None
-                    gap_size = 0
-                    for pos in aval_pos:
-                        if gap_start is None:
-                            gap_start = pos
-                        gap_size += 1
-                        if gap_size == p_size:
-                            break
-                        if pos + 1 not in aval_pos:
-                            gap_start = None
-                            gap_size = 0
-
-                    if gap_start is not None and gap_size == p_size:
-                        # allocate the task to the found gap
-                        start = [gap_start]
-                        size = [gap_size]
-                        position_dict[pid] = [start, size, True]
-                        # remove the selected positions from aval_pos
-                        aval_pos = [i for i in aval_pos if not gap_start <= i < gap_start + gap_size]
-                    else:
-                        # select the leftmost position
-                        interval_picked = aval_pos[:p_size]
-                        # check if the position is continuous
-                        interval_picked.sort()
-                        # remove selected position from aval_pos
-                        aval_pos = [i for i in aval_pos if i not in interval_picked]
-                        start = [interval_picked[0]]
-                        size = []
-                        for i in range(p_size-1):
-                            if interval_picked[i] != interval_picked[i+1]-1:
-                                size.append(interval_picked[i]-start[-1]+1)
-                                start.append(interval_picked[i+1])
-                        size.append(interval_picked[-1]-start[-1]+1)
-                        position_dict[pid] = [start, size, True]
+                # update the position dict via unified 1D placement hook
+                LinearCorePlacementAdapter().sync_position_dict(
+                    f"bin_{bin_idx}", position_dict, rsc_map,
+                    core_pool=range(bin_spatial_size), preserve_order=True,
+                )
                 
                 # update the pre_rsc                                                
                 pre_idx = rsc_map_idx

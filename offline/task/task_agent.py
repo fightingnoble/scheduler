@@ -18,8 +18,10 @@ from offline.offline_vars import time1n_error_tol_abs
 from offline.support.Context_message import ContextMsg
 from modeling.hardware.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
 from modeling.event_gen.e2e_latency import jitter_gen_biside
-from modeling.hardware.performance import slack_comp
-from modeling.hardware.approach_Eq import AccVarDist, SenVarDist, Variation
+from modeling.workload_dist import AccVarDist, SenVarDist, Variation
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.ref_alloc_search import find_legal
 from offline.sched.ref_alloc_search import TaskConstraints
 
@@ -543,28 +545,30 @@ class ProcessInt(ProcessBase):
         self.required_resource_size = self.task.required_resource_size
         
 
-    def rsc_req_estm(_p, n_slot, timestep, FLOPS_PER_CORE, time_slot_s=None, time_slot_e=None, mode='rt-wsc', over_provision_rate=0., max_size=float("inf")):
+    def rsc_req_estm(_p, n_slot, timestep, compute_model=None, time_slot_s=None, time_slot_e=None, mode='rt-wsc', over_provision_rate=0., max_size=float("inf")):
+        model = _OFFLINE_COMPUTE if compute_model is None else compute_model
         assert mode in ['rt-wsc', 'expected']
+        spec = TaskExecSpec(str(_p.pid), _p.remburst)
         if mode == 'expected':
             num_slot = int(_p.exp_comp_t/timestep)
-            req_rsc_size = int(np.ceil(_p.remburst/num_slot/timestep/FLOPS_PER_CORE))
+            req_rsc_size = int(model.estimate_cores(spec, num_slot * timestep) or 0)
         else:
             if time_slot_e <= time_slot_s:
                 req_rsc_size = 0
             else:
-                # req_rsc_size = int(np.ceil(_p.remburst/(time_slot_e-time_slot_s)/timestep/FLOPS_PER_CORE/(1-over_provision_rate)))
-                slack = slack_comp(time_slot_e - time_slot_s, 0, over_provision_rate)
-                req_rsc_size = int(np.ceil(_p.remburst/slack/timestep/FLOPS_PER_CORE))
+                budget_s = (time_slot_e - time_slot_s) * (1 - over_provision_rate) * timestep
+                req_rsc_size = int(model.estimate_cores(spec, budget_s) or 0)
                 if req_rsc_size > max_size and max_size != float("inf"):
                     req_rsc_size = max_size
                     Warning(f"req_rsc_size({req_rsc_size}) is greater than max_size({max_size})")
-                    time_slot_e = time_slot_s + int(np.ceil(_p.remburst/req_rsc_size/timestep/FLOPS_PER_CORE))
+                    time_slot_e = time_slot_s + int(np.ceil(model.predict_duration(spec, req_rsc_size) / timestep))
         return time_slot_s,time_slot_e,req_rsc_size
 
     def rsc_req_estm_quantile(
-        _p, slack, FLOPS_PER_CORE, binpack_cfg, constr:TaskConstraints,
+        _p, slack, compute_model, binpack_cfg, constr:TaskConstraints,
         max_size=float("inf")
         ):
+        model = _OFFLINE_COMPUTE if compute_model is None else compute_model
         # Quantile-based core sizing using var_dist
         var_dist_map: Dict[str, Variation] = binpack_cfg.get('var_dist_map', None)
         q = binpack_cfg.get('quantile', None)
@@ -591,9 +595,9 @@ class ProcessInt(ProcessBase):
                     constr, max_size, max(1, getattr(_p, 'core_max', 1))
                 )
             else:
-                ideal_cores = int(math.ceil(load_q / (compute_budget * FLOPS_PER_CORE)))
+                ideal_cores = int(model.estimate_cores(TaskExecSpec(str(node_name), load_q, io_q), slack) or 0)
                 req_rsc_size, got_constr = find_legal(constr, max_size, ideal_cores)
-            got_latency = elim_nume_error(float(load_q / req_rsc_size / FLOPS_PER_CORE + io_q + time1n_error_tol_abs))
+            got_latency = elim_nume_error(float(model.predict_duration(TaskExecSpec(str(node_name), load_q, io_q), req_rsc_size) + time1n_error_tol_abs))
         return req_rsc_size, got_latency, got_constr
 
     def quant_release_deadline(_p, n_slot, timestep):

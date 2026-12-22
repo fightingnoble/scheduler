@@ -10,12 +10,13 @@ import functools
 import types
 from itertools import chain
 from warnings import warn
-from modeling.hardware.approach_Eq import (
+from modeling.sim_time import (
     calculate_slack_time,
     time_gtq,
     time_ltq,
     time_gt,
 )
+from modeling.workload_dist import cal_load
 from modeling.hardware.exec_backend import TaskExecSpec, TaskExecState
 from .approach_def import Acc_p, print_if_verbose
 
@@ -66,7 +67,7 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     if cond:
         realloc = True
         acc_p.sys_state = "R"
-        acc_p.running["R"] = acc_p.compute_model.task_load(acc_p.swt_lat, 1)
+        acc_p.running["R"] = cal_load(acc_p.swt_lat, 1)
     else:
         realloc = False
         # the system exits reallocation progress until the "R" is finished
@@ -99,8 +100,8 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     """
 
     # calculate slack 
-    realloc_slack = 0 if not realloc else acc_p.compute_model.predict_next_completion(
-        TaskExecSpec("R", acc_p.swt_lat), 1, 1, TaskExecState(acc_p.swt_lat),
+    realloc_slack = 0 if not realloc else acc_p._r_compute_model.predict_duration(
+        TaskExecSpec("R", acc_p.swt_lat), 1, TaskExecState(acc_p.swt_lat),
     )
     iter_tasks = chain(acc_p.running, acc_p.ready)
 
@@ -119,7 +120,7 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
             assert not (node in acc_p.ready and node in acc_p.running) 
             task_load = acc_p.running.get(node, 0) + acc_p.ready.get(node, 0)
             exp_io_t = acc_p.G_ptr.nodes[node]['exp_io_t']
-            req_rsc_size = acc_p.compute_model.estimate_cores(task_load, slack, acc_p.base_pwr, exp_io_t=exp_io_t)
+            req_rsc_size = acc_p.compute_model.estimate_cores(TaskExecSpec(node, task_load, exp_io_t), slack) or 0
             
             if req_rsc_size > curr_aval_rsc:
                 print_if_verbose(f"\t[{acc_p.id}] {node} is hungry at {curr_t}: lack {req_rsc_size - curr_aval_rsc} tiles") 

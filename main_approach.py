@@ -1,8 +1,7 @@
 from approach.approach_def import set_verbose_output, set_realloc_disabled
 from approach.approach_sched import PartitionConfig
-from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
 from cfgs.case_names import case_name_bp
-from modeling.hardware.approach_Eq import set_time_unit
+from modeling.sim_time import set_time_unit
 from modeling.hardware.hw_adapters import create_execution_backend
 from approach.approach_initiator import instantiate_processors, get_partition_info, initialize_events
 from approach.approach_sim import run_simulation
@@ -30,9 +29,9 @@ def main():
     # Create PartitionConfig from the results of the setup
     num_partitions, partition_size, flops_per_core, partition_task_map, TSMap_list = get_partition_info(bin_list, G, pid2name)
 
-    hw_model = create_execution_backend("ideal")
+    hw_model = create_execution_backend("ideal", time_norm_factor=time_norm_factor)
     swt_lat_list = [
-        hw_model.realloc_latency(partition_size[i], time_norm_factor, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
+        hw_model.upper_bound(partition_size[i])
         for i in range(num_partitions)
     ]
 

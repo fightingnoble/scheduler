@@ -5,7 +5,9 @@ from collections import OrderedDict
 import math
 import numpy as np
 
-from cfgs.hardware import FLOPS_PER_CORE
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.task.task_agent import ProcessInt
 from offline.support.lru import LRUCache
 from offline.support.task_queue_agent import TaskQueue
@@ -180,7 +182,7 @@ def allocate_rsc_4_process_new2(
         core_list=_p.task.core_list_compile
     )
     req_rsc_size, got_latency, got_constr = _p.rsc_req_estm_quantile(
-        slack, FLOPS_PER_CORE, binpack_cfg, constr, max_size=effective_max_size
+        slack, _OFFLINE_COMPUTE, binpack_cfg, constr, max_size=effective_max_size
         )
     time_slot_e = time_slot_s + math.ceil(got_latency/timestep)
 
@@ -418,7 +420,7 @@ def check_and_preemt_alloc(_p:ProcessInt, n_slot:int, bin:SchedulingTableInt,
 
     # required (R)
     _p.expexted_rsc_size = expected_req_rsc_size = req_rsc_size * expected_slot_num
-    remburst_req_rsc_size = _p.remburst / timestep / FLOPS_PER_CORE
+    remburst_req_rsc_size = _OFFLINE_COMPUTE.linear_demand(TaskExecSpec(str(_p.pid), _p.remburst)).core_seconds / timestep
     # policy: block, asap, all, aeap, N/A
     policy = 'N/A'
 
@@ -525,7 +527,7 @@ def check_and_preemt_alloc(_p:ProcessInt, n_slot:int, bin:SchedulingTableInt,
         #         bin.flops_list.append((size, _p.pid, chunk_flops))
         #         if rem_flops < 0:
         #             break
-        total_FLOPS_alloc = total_alloc_unit * timestep * FLOPS_PER_CORE
+        total_FLOPS_alloc = _OFFLINE_COMPUTE.capacity(total_alloc_unit, timestep)
         print(f"task {_p.task.id}:{_p.task.name}({_p.pid}) is allocated successfully in the bin {bin.id} (policy: {policy})")
         if bin.locker == _p.pid:
             bin.release_lock(_p, time_slot_s, time_slot_e)

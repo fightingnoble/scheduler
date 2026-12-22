@@ -17,7 +17,6 @@ from typing import Any, Dict, List, Mapping, Protocol, Sequence, runtime_checkab
 from cfgs.hardware import BW_DRAM, FLOPS_PER_CORE, GLB_BUFFER_SIZE_PER_CORE, elim_nume_error
 from modeling.hardware.approach_Eq import (
     cal_cost,
-    cal_load,
     estimate_resource_requirement,
     sim_comp_time,
     trasfer_realloc_as_task,
@@ -51,10 +50,6 @@ class StepResult:
     state: TaskExecState
     consumed_load: float
     finished: bool
-
-
-# Transitional alias kept for tests/callers migrating in Commit 3.
-StepAdvanceResult = StepResult
 
 
 @dataclass(frozen=True)
@@ -230,6 +225,10 @@ class IdealComputeModel:
     ) -> float:
         load = spec.flops if rem_state is None else rem_state.remaining_load
         io_t = spec.exp_io_t if rem_state is None else rem_state.remaining_io_t
+        if self.unit_align is False:
+            if cores <= 0 or self.base_power <= 0:
+                return float("inf")
+            return float(load / (cores * self.base_power) + io_t)
         return sim_comp_time(
             task_load=load,
             allocated_resources=cores,
@@ -357,11 +356,7 @@ class StaticReallocationBound:
 
 
 class IdealExecutionBackend:
-    """Convenience bundle exposing default v2 ideal compute/comm/reallocation models.
-
-    Transitional v1 forwarding methods remain briefly until Commit 3 completes
-    migration of ``approach/``.
-    """
+    """Convenience bundle exposing default v2 ideal compute/comm/reallocation models."""
 
     def __init__(
         self,
@@ -392,27 +387,11 @@ class IdealExecutionBackend:
         return self.compute_model.predict_duration(spec, cores, rem_state)
 
     def advance(
-        self, spec: TaskExecSpec, cores: int, elapsed_s: float, rem_state: Any, state: Any = None
+        self, spec: TaskExecSpec, cores: int, elapsed_s: float, rem_state: TaskExecState
     ) -> StepResult:
-        # Transitional v1 signature (spec, cores, base_power, elapsed_time, state) removed in Commit 3.
-        if state is not None:
-            base_power = float(elapsed_s)
-            dt = float(rem_state)
-            next_load, consumed = update_task_progress(state.remaining_load, dt, cores, base_power)
-            finished = next_load <= 0
-            return StepResult(
-                TaskExecState(max(0.0, next_load), 0.0 if finished else state.remaining_io_t),
-                consumed,
-                finished,
-            )
         return self.compute_model.advance(spec, cores, elapsed_s, rem_state)
 
-    def estimate_cores(
-        self, spec: Any, budget_s: float, base_power: float | None = None, exp_io_t: float = 0.0
-    ) -> int | None:
-        # Transitional v1 signature (task_load, slack, base_power, exp_io_t) removed in Commit 3.
-        if base_power is not None:
-            return estimate_resource_requirement(float(spec), float(budget_s), float(base_power), exp_io_t=exp_io_t)
+    def estimate_cores(self, spec: TaskExecSpec, budget_s: float) -> int | None:
         return self.compute_model.estimate_cores(spec, budget_s)
 
     def capacity(self, cores: int, duration_s: float) -> float:
@@ -448,33 +427,3 @@ class IdealExecutionBackend:
     def upper_bound(self, partition_cores: int) -> float:
         return self.realloc_bound.upper_bound(partition_cores)
 
-    # --- Transitional v1 aliases (removed once approach/ migrates in Commit 3) ---
-    def predict_next_completion(
-        self, spec: TaskExecSpec, allocated_cores: int, base_power: float, state: TaskExecState
-    ) -> float:
-        return sim_comp_time(
-            task_load=state.remaining_load,
-            allocated_resources=allocated_cores,
-            base_power=base_power,
-            exp_io_t=state.remaining_io_t,
-            unit_align=self.compute_model.unit_align,
-            time_unit=self.compute_model.time_unit,
-        )
-
-    def task_load(self, exp_comp_t: float, base_size: float) -> float:
-        return cal_load(exp_comp_t, base_size)
-
-    def compute_cost(self, elapsed_time: float, allocated_cores: int, base_power: float) -> float:
-        return cal_cost(elapsed_time, allocated_cores, base_power)
-
-    def realloc_latency(
-        self,
-        partition_cap: int,
-        time_norm_factor: float = 1.0,
-        dram_bw: float = BW_DRAM,
-        tile_buffer_size: float = GLB_BUFFER_SIZE_PER_CORE,
-    ) -> float:
-        return trasfer_realloc_as_task(dram_bw, partition_cap, tile_buffer_size, time_norm_factor)
-
-# Transitional alias removed in Commit 3 once approach/ migrates.
-ComputeBackend = ComputeModel

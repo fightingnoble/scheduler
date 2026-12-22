@@ -16,6 +16,7 @@
 #     - update_wait_time: update the wait time of the data items in the pipe.
 #     - sim_delay: simulate the delay of the data transfer, pop the data finished transferring.
 
+from __future__ import annotations
 import math
 from offline.support.task_queue_agent import TaskQueue
 from modeling.hardware.buffer import Data, Buffer
@@ -25,13 +26,14 @@ import numpy as np
 from cfgs.hardware import numerical_tol_bit
 from offline.offline_vars import numerical_error_tol_rel
 from offline.support.Context_message import ContextMsg
-from modeling.event_gen.e2e_latency import exp_jitter
-from modeling.hardware.performance import avg_trasfer_time, multicast_lat_scaler
+from modeling.hardware.exec_backend import CommModel
+from modeling.hardware.hw_adapters import LegacyPerfCommAdapter
 
 class DataPipe:
     def __init__(self, data_type, num_reciever:int, 
                  capacity:int=-1, queues_list:List[TaskQueue]=None,
-                 sort_fn:Callable=None, jitter_sim_para=None, seed:int=0, ideal=True
+                 sort_fn:Callable=None, jitter_sim_para=None, seed:int=0, ideal=True,
+                 comm_model:CommModel | None=None,
                  ) -> None:
         # ["unicast", data, dest] sorted by max(io_time-waitTime, 0)
         self.buffer = TaskQueue(descending=False, sort_f=lambda x: max(x[1].io_time-x[1].waitTime, 0))
@@ -44,23 +46,35 @@ class DataPipe:
         else:
             self.queues = queues_list
         
-        if not ideal:
-            self.comm_lat_gen = exp_jitter(1, jitter_sim_para, size=1, seed=seed)
-            self.get_io_lat = lambda size: avg_trasfer_time(size, self.comm_lat_gen())
-        else:
-            self.get_io_lat = lambda size: avg_trasfer_time(size)
-    
-    
-    def put(self, data:Data, mode:bool="broadcast", dest:List[int]=None,):
-        if data.io_time is None:
-            data.io_time = self.get_io_lat(data.size)
-        if mode == "broadcast":
-            multicast_lat_scaler(data)
-            self.buffer.put(["broadcast", data, []])
-        elif mode == "unicast":            
-            self.buffer.put(["unicast", data, dest])
-        else:
+        self.comm_model: CommModel = (
+            comm_model if comm_model is not None
+            else LegacyPerfCommAdapter(ideal=ideal, jitter_sim_para=jitter_sim_para, seed=seed)
+        )
+        self._curr_t: float = 0.0
+        self.get_io_lat = lambda size: self.comm_model.estimate_latency("0", "0", size, self._curr_t)
+
+    def put(self, data:Data, mode:str="broadcast", dest:List[int]=None, curr_t:float | None=None):
+        if mode not in ("broadcast", "unicast"):
             raise ValueError("Unknown mode")
+        raw_t = float(curr_t) if curr_t is not None else float(getattr(data, "processed_done_time", 0.0) or 0.0)
+        t = max(self._curr_t, raw_t)
+        self._curr_t = t
+        if data.io_time is None:
+            if mode == "broadcast":
+                data.io_time = self.comm_model.estimate_latency(str(data.pid), "broadcast", float(data.size), t)
+            else:
+                targets = [str(d) for d in (dest or [])]
+                data.io_time = max(
+                    (self.comm_model.estimate_latency(str(data.pid), dst, float(data.size), t) for dst in targets),
+                    default=0.0,
+                )
+        if mode == "broadcast":
+            self.comm_model.on_inject(str(data.pid), "broadcast", float(data.size), t)
+            self.buffer.put(["broadcast", data, []])
+        else:
+            for dst in (dest or []):
+                self.comm_model.on_inject(str(data.pid), str(dst), float(data.size), t)
+            self.buffer.put(["unicast", data, dest])
         
         if self.remain_cap != -1:
             self.remain_cap -= data.size
@@ -77,6 +91,8 @@ class DataPipe:
 
     def data_tranfer_sim(self, curr_t, DEBUG=False):
         # waitingQueue[i]->waitTime != 0 && waitingQueue[i]->waitTime % waitingQueue[i]->io == 0
+        self._curr_t = max(self._curr_t, float(curr_t))
+        self.comm_model.sync_clock(self._curr_t)
         l_ready = []
         # for _p in wait_queue:
         #     trans_io_tile = _p.waitTime / _p.io_time

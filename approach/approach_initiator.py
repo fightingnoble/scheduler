@@ -1,8 +1,6 @@
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
-
-from modeling.hardware.approach_Eq import (
-    get_task_load_and_base_size,
-)
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.hw_adapters import create_execution_backend
+from modeling.workload_dist import get_task_load_and_base_size
 from .approach_def import Sen_p, MyGraph, GlobalEvent_t, print_if_verbose
 from .approach_sched import acc_p_factory, PartitionConfig
 from .approach_collector import StatisticsCollector
@@ -78,7 +76,8 @@ def get_partition_info(bin_list, graph:MyGraph, pid2name=None):
         
         TSMap_list.append(TSmap)
 
-    return len(bin_list), partition_size, [FLOPS_PER_CORE]*len(bin_list), partition_task_map, TSMap_list 
+    default_pwr = create_execution_backend("ideal").base_power
+    return len(bin_list), partition_size, [default_pwr]*len(bin_list), partition_task_map, TSMap_list 
 
 
 def load_graph_from_json(json_path, time_norm_factor):
@@ -159,7 +158,7 @@ def instantiate_processors(partition_cfg: PartitionConfig, event_t, policy:str=N
             n_ for n_ in G.logical_graph.nodes 
                 if G.logical_graph.nodes[n_]['type'] == "op"
         ]))
-    sen_p0 = Sen_p("sen_p", 3, 1, G, set(src_nodes), stats_collector, compute_model=partition_cfg.compute_model)
+    sen_p0 = Sen_p("sen_p", 3, 1, G, set(src_nodes), stats_collector, compute_model=create_execution_backend("ideal", base_power=1.0))
     acc_p_list = acc_p_factory(policy, partition_cfg, stats_collector)
     processors = [sen_p0] + acc_p_list
     for i, proc in enumerate(processors):

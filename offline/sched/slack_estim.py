@@ -5,15 +5,18 @@ import numpy as np
 import networkx as nx
 import re 
 import matplotlib.pyplot as plt
-from modeling.hardware.approach_Eq import Variation
+from modeling.workload_dist import Variation
 
 if TYPE_CHECKING:
     from offline.task.task_agent import TaskBase, ProcessBase, TaskIntAttr, ProcessInt, TaskInt
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
-from modeling.hardware.approach_Eq import SenVarDist
+from modeling.workload_dist import SenVarDist
 from offline.sched.ref_alloc_search import TaskConstraints
 
 
@@ -293,12 +296,12 @@ def init_topo_time_attr(
 
 deduce_RDA = lambda size, wsc_slack_ratio: math.ceil(elim_nume_error(size * (wsc_slack_ratio -1))) if wsc_slack_ratio > 1 else 0 
 deduce_num_exec = lambda freq, f_gcd, thread_scaling_factor: math.ceil(freq / f_gcd) * thread_scaling_factor
-deduce_no_stall_latency = lambda size, flops: flops / size / FLOPS_PER_CORE 
+deduce_no_stall_latency = lambda size, flops: _OFFLINE_COMPUTE.predict_duration(TaskExecSpec("est", flops), size) 
 deduce_min_tot_rsc = lambda req_rsc, thread_scaling_factor, freq_division_factor: req_rsc * thread_scaling_factor * freq_division_factor
 deduce_max_tot_rsc = lambda rda_size, size, thread_scaling_factor, freq_division_factor, max_var_factor: (rda_size + size) * thread_scaling_factor * freq_division_factor * max_var_factor
 deduce_flops_ModelSum = lambda flops, thread_scaling_factor, freq, f_gcd : flops * thread_scaling_factor * freq / f_gcd
 deduce_flops_ModelSumMax = lambda flops_ModelSum, max_var_factor: flops_ModelSum * max_var_factor
-deduce_equiv_core = lambda ops, hyper_p: ops / hyper_p / FLOPS_PER_CORE
+deduce_equiv_core = lambda ops, hyper_p: _OFFLINE_COMPUTE.linear_demand(TaskExecSpec("est", ops)).core_seconds / hyper_p
 deduce_util = lambda equiv_core, min_tot_rsc: equiv_core / min_tot_rsc
 
 def deduce_task_attrib(taskattr: TaskIntAttr,
@@ -346,7 +349,7 @@ def _fixcore_slack_estim(
             cores = fix_core_map.get(node, 1)
             load_q = float(var_dist.load_dist.quantile(quantile))
             io_q   = float(var_dist.exec_dist.quantile(quantile))
-            latency = load_q / max(cores, 1) / FLOPS_PER_CORE + io_q
+            latency = _OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(node), load_q, io_q), max(cores, 1))
             # Apply scaling factor if provided
             if scale_factor is not None:
                 latency = latency * scale_factor

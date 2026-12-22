@@ -8,14 +8,16 @@ import networkx as nx
 import pandas as pd
 import ast
 
-from cfgs.hardware import BW_DRAM, elim_nume_error
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.hw_adapters import create_offline_models
+_, _OFFLINE_COMM = create_offline_models()
 from offline.offline_vars import fork_pid_base, max_fork_candi_num, max_fork_pid
 from offline.task.task_agent import TaskInt, TaskIntAttr
 from offline.support.task_queue_agent import TaskQueue 
 from offline.task.task_agent import ProcessInt
 from offline.task.graph_scaling import build_node_relationship
 from offline.sched.slack_estim import deduce_cfg2, deduce_flops_ModelSum, deduce_flops_ModelSumMax, deduce_equiv_core, update_taskattr_dict
-from modeling.hardware.approach_Eq import init_var_dist
+from modeling.workload_dist import init_var_dist
 
 # 'ID', 'Task (chain) names', 'Flops on path (G)', 'Expected Latency (ms)', 'T release (ms)', 'Freq.', 'DDL (ms)', 'Cores/Req.', 
 # 'Throuput factor (Spat.)', 'Thread factor (S)', 'Min required cores', 'Timing_flag', 'Max required Cores', 'RDA./Req.', 'Resource Type', 'Pre-assigned', 'Priority'
@@ -485,8 +487,8 @@ def load_taskint(profiling_filename:str="cfgs/profiling/profiling.csv",
                     flops=flops_on_path, task_flag=task_attr["Resource Type"], 
                     pre_assigned_resource_flag=task_attr["Pre-assigned"]>0, 
                     RDA_size=task_attr['RDA./Req.'], main_size=task_attr['Cores/Req.'], 
-                    op_io_time=1e-6*BW_DRAM, op_cpu_time=flops_on_path, 
-                    seq_io_time=1e-6*BW_DRAM, seq_cpu_time=flops_on_path,
+                    op_io_time=1e-6 / _OFFLINE_COMM.estimate_latency(task_n, "dram", 1.0), op_cpu_time=flops_on_path, 
+                    seq_io_time=1e-6 / _OFFLINE_COMM.estimate_latency(task_n, "dram", 1.0), seq_cpu_time=flops_on_path,
                     criti_flag="soft" if task_attr["Criti_flag"]=='S' else "hard", 
                     cbs_en=True, # if task_attr["Cbs_en"]=='Y' else False, 
                     trigger_mode=task_attr["Trigger_mode"], 
@@ -584,7 +586,7 @@ def load_taskattrib(profiling_filename:str="cfgs/profiling/profiling.csv",
         # flops=flops_on_path        
         # seq_cpu_time=flops_on_path
         # op_cpu_time=flops_on_path
-        op_io_time=task_attr["Data Size(GB)"]*1e9/BW_DRAM
+        op_io_time=_OFFLINE_COMM.estimate_latency(task_name, "dram", task_attr["Data Size(GB)"] * 1e9)
         # op_io_time=[size*1e9/BW_DRAM for size in ast.literal_eval(task_attr["Data Size(GB)"])]
         jitter_max=0
         criti_flag="soft" if task_attr["Criti_flag"]=='S' else "hard"

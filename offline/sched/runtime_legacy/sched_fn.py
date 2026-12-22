@@ -5,7 +5,10 @@ from collections import OrderedDict
 from copy import deepcopy
 from typing import Any, List
 from queue import Queue
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error, numerical_error_tol_abs
+from cfgs.hardware import elim_nume_error, numerical_error_tol_abs
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import flop1u_error_tol_bit
 from utils import core_distr
 from functools import reduce
@@ -15,7 +18,6 @@ from modeling.hardware.buffer import Buffer, Data
 from modeling.hardware.resource_agent import Resource_model_int
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 from offline.support.wartermark_strategy import WatermarkStrategy
-from modeling.hardware.performance import slack_comp
 
 from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt
@@ -313,7 +315,7 @@ def scheduler_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe
             # planned_slot_num = budget_recoder[_p.pid][2] # curr_cfg.slot_num
             
             chunk_s, chunk_alloc, chunk_slot_num, updated_flg = budget_recoder[_p.pid]
-            chunk_flops = chunk_alloc * chunk_slot_num * timestep * FLOPS_PER_CORE # _p.rem_flop_budget[bin_id]
+            chunk_flops = _OFFLINE_COMPUTE.capacity(chunk_alloc, chunk_slot_num * timestep) # _p.rem_flop_budget[bin_id]
             chunk_e = chunk_s + chunk_slot_num
             # late_slot_num = fn_trig(_p) 
             planned_flops = sum([v for v in _p.rem_flop_budget.values() if v > numerical_error_tol_abs])
@@ -335,8 +337,8 @@ def scheduler_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe
                 # case 1: release late !!! the running task that is identified as preemptable [chunk_s, chunk_e] 
                 assert chunk_e == curr_cfg.slot_e + 1
                 # req_rsc_size = math.ceil(planned_flops/(chunk_e - n_slot)/timestep /FLOPS_PER_CORE/(1-sched.overprovision_rate)) 
-                slack = slack_comp((chunk_e - n_slot)*timestep, 0, sched.overprovision_rate)
-                req_rsc_size = math.ceil(planned_flops/slack/FLOPS_PER_CORE) 
+                budget_s = (chunk_e - n_slot) * timestep * (1 - sched.overprovision_rate)
+                req_rsc_size = _OFFLINE_COMPUTE.estimate_cores(TaskExecSpec(str(_p.pid), planned_flops), budget_s) or 0 
             elif n_slot >= chunk_e:
                 # case 3: current chunk is late
                 #   newest assigned budget is skipped
@@ -347,8 +349,8 @@ def scheduler_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:DataPipe
                     #   newest assigned budget is still available but not enough
                     # req_rsc_size = math.ceil(planned_flops/(chunk_e + 1 - n_slot)/timestep /FLOPS_PER_CORE/(1-sched.overprovision_rate))
                     # req_rsc_size = math.ceil(planned_flops/(chunk_e - n_slot)/timestep /FLOPS_PER_CORE/(1-sched.overprovision_rate)) 
-                    slack = slack_comp((chunk_e - n_slot)*timestep, 0, sched.overprovision_rate)
-                    req_rsc_size = math.ceil(planned_flops/slack/FLOPS_PER_CORE) 
+                    budget_s = (chunk_e - n_slot) * timestep * (1 - sched.overprovision_rate)
+                    req_rsc_size = _OFFLINE_COMPUTE.estimate_cores(TaskExecSpec(str(_p.pid), planned_flops), budget_s) or 0 
                 else:
                     # newest assigned budget is still available                    
                     # tries to finish the remaining work assigned by the configuration chunk until the now
@@ -1283,7 +1285,7 @@ def scheduler_step_pglb(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:Dat
                                                                             "ceil", curr_aval_rsc)
             else:
                 req_rsc_size, constr = _p.get_available_cfg(curr_aval_rsc, curr_aval_rsc)
-                got_latency = _p.remburst/req_rsc_size/FLOPS_PER_CORE
+                got_latency = _OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(_p.pid), _p.remburst), req_rsc_size)
             # check if process has no solution
             if req_rsc_size == 0 and constr == "N/A":
                 # the process (we call it as failure) get no cores due to the resource constraint
@@ -1500,7 +1502,7 @@ def glb_dynamic_sched_step(sched:Any, msg_dispatcher:MsgDispatcher, a_data_pipe:
                                                                             "ceil", curr_aval_rsc)
             else:
                 req_rsc_size, constr = _p.get_available_cfg(curr_aval_rsc, curr_aval_rsc)
-                got_latency = _p.remburst/req_rsc_size/FLOPS_PER_CORE
+                got_latency = _OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(_p.pid), _p.remburst), req_rsc_size)
             # check if process has no solution
             if req_rsc_size == 0 and constr == "N/A":
                 # the process (we call it as failure) get no cores due to the resource constraint
@@ -1608,7 +1610,7 @@ def EstimCoreNums4Process(_p:ProcessInt, flops, expected_slack,
         round_func = math.floor
     else:
         round_func = round
-    req_rsc_size = flops / expected_slack / FLOPS_PER_CORE
+    req_rsc_size = _OFFLINE_COMPUTE.linear_demand(TaskExecSpec(str(_p.pid), flops)).core_seconds / expected_slack
 
     constr = None
     if _p.parallel_mode in ["upb","range"]:
@@ -1642,7 +1644,7 @@ def EstimCoreNums4Process(_p:ProcessInt, flops, expected_slack,
         req_rsc_size = max(round_func(req_rsc_size), 1)
     if curr_aval_rsc is not None:
         req_rsc_size = min(req_rsc_size, curr_aval_rsc)
-    got_latency = flops / req_rsc_size / FLOPS_PER_CORE
+    got_latency = _OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(_p.pid), flops), req_rsc_size)
     return req_rsc_size, got_latency, constr
 
 def EstimCoreNums4Task(task_dict:Dict[str, TaskBase], flops_dict, node, expected_slack, round_mode="round"):
@@ -1652,7 +1654,7 @@ def EstimCoreNums4Task(task_dict:Dict[str, TaskBase], flops_dict, node, expected
         round_func = math.floor
     else:
         round_func = round
-    req_rsc_size = flops_dict[node] / expected_slack / FLOPS_PER_CORE
+    req_rsc_size = _OFFLINE_COMPUTE.linear_demand(TaskExecSpec(str(node), flops_dict[node])).core_seconds / expected_slack
 
     constr = None
     _task = task_dict[node]
@@ -1674,5 +1676,5 @@ def EstimCoreNums4Task(task_dict:Dict[str, TaskBase], flops_dict, node, expected
             constr = "lwb"
     else:
         req_rsc_size = max(round_func(req_rsc_size), 1)
-    got_latency = elim_nume_error(flops_dict[node] / req_rsc_size / FLOPS_PER_CORE)
+    got_latency = elim_nume_error(_OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(node), flops_dict[node]), req_rsc_size))
     return req_rsc_size, got_latency, constr

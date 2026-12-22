@@ -8,9 +8,11 @@ if TYPE_CHECKING:
 
 import math
 from collections import OrderedDict, defaultdict
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import partition_max
-from modeling.hardware.performance import slack_comp
 
 from offline.sched.bin_ops import new_bin, get_initlist_and_biniter
 from offline.sched.packing_solver.gurobi_MP_semi2DClst import ClusterGurobiSolverSemi2D
@@ -100,7 +102,7 @@ def coleasing_alloc_1bin(
                 print("="*20, "PERIOD {:d}".format(curr_n_period), "="*20, "\n")
 
         if prev_t < curr_t and curr_items:
-            flops_per_core = (curr_t-prev_t) * FLOPS_PER_CORE 
+            flops_per_core = _OFFLINE_COMPUTE.capacity(1, curr_t - prev_t) 
             flops_dict = {}
             cores_dict = {}
             for item in curr_items:
@@ -109,8 +111,8 @@ def coleasing_alloc_1bin(
                 # ratioB is used for adjusting the rate for fueling the budget, 
                 # rather than the bw of the core
                 # such rate should be less than bw * flops_per_core, but > truely allocated number of ops
-                slack = slack_comp((ddl_t-start_t), 0, old_flops_relase_rate)
-                size_del_rda = process_dict[pid].task.flops/FLOPS_PER_CORE/slack
+                budget_s = (ddl_t - start_t) * (1 - old_flops_relase_rate)
+                size_del_rda = _OFFLINE_COMPUTE.linear_demand(TaskExecSpec(str(pid), process_dict[pid].task.flops)).core_seconds / budget_s
                 cores_dict[pid] = int(math.ceil(item[2]))
                 if cum_flops[pid] > 0:
                     flops = flops_per_core*math.ceil(size_del_rda)

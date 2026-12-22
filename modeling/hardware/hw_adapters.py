@@ -20,7 +20,6 @@ from modeling.event_gen.e2e_latency import exp_jitter, jitter_gen_biside
 from modeling.hardware.approach_Eq import (
     cal_cost,
     estimate_resource_requirement,
-    trasfer_realloc_as_task,
 )
 from modeling.hardware.buffer import Buffer, Data
 from modeling.hardware.exec_backend import (
@@ -711,33 +710,6 @@ class CompositeHardwareBackend:
             raise RuntimeError("No placement_hook configured on CompositeHardwareBackend")
         return self.placement_hook.commit(partition_id, target_alloc)
 
-    # Transitional v1 aliases removed once approach/ migrates in Commit 3.
-    def predict_next_completion(
-        self, spec: TaskExecSpec, allocated_cores: int, base_power: float, state: TaskExecState
-    ) -> float:
-        old = getattr(self.compute_model, "base_power", None)
-        if old is not None and base_power != old:
-            self.compute_model.base_power = base_power
-            try:
-                return self.compute_model.predict_duration(spec, allocated_cores, state)
-            finally:
-                self.compute_model.base_power = old
-        return self.compute_model.predict_duration(spec, allocated_cores, state)
-
-    def task_load(self, exp_comp_t: float, base_size: float) -> float:
-        return exp_comp_t * base_size
-
-    def compute_cost(self, elapsed_time: float, allocated_cores: int, base_power: float) -> float:
-        return cal_cost(elapsed_time, allocated_cores, base_power)
-
-    def realloc_latency(
-        self,
-        partition_cap: int,
-        time_norm_factor: float = 1.0,
-        dram_bw: float = BW_DRAM,
-        tile_buffer_size: float = GLB_BUFFER_SIZE_PER_CORE,
-    ) -> float:
-        return trasfer_realloc_as_task(dram_bw, partition_cap, tile_buffer_size, time_norm_factor)
 
 
 def create_offline_models(

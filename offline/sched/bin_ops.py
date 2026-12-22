@@ -6,7 +6,9 @@ if TYPE_CHECKING:
     from offline.support.lru import LRUCache
 
 import numpy as np
-from cfgs.hardware import FLOPS_PER_CORE, numerical_tol_bit
+from cfgs.hardware import numerical_tol_bit
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.scheduling_table import SchedulingTableInt, get_freespace_features
 
 # =============== Bin related functions ===============
@@ -185,7 +187,7 @@ def sort_bin_list_EAT(_p:ProcessInt, time_slot_s, time_slot_e, timestep, _p_inde
         available_start = time_slot_s + np.nonzero(aval_l)[0][0] if available_units > 0 else float("inf")
         bin_feature_list.append([_bin_id, available_start, available_units, preemptable_start, preemptable_units])
     # sort the bin according to the feature
-    itr = filter(lambda x: (x[2]+x[4])*timestep*FLOPS_PER_CORE>_p.remburst, sorted(bin_feature_list, key=lambda x: min(x[1], x[3])))
+    itr = filter(lambda x: _OFFLINE_COMPUTE.capacity(x[2] + x[4], timestep) > _p.remburst, sorted(bin_feature_list, key=lambda x: min(x[1], x[3])))
     affinity_search_bin_id_list = [x[0] for x in itr]
     return affinity_search_bin_id_list
 
@@ -233,7 +235,7 @@ def sort_bin_list_by_barycenter(_p:ProcessInt, time_slot_s, time_slot_e, timeste
         bin_feature_list.append([_bin_id, available_start, free_area, bary_x, bary_y, free_percent])
     # sort the bin according to the feature
     # as early as possible, as large as possible, as empty as possible
-    itr = filter(lambda x: x[2]*timestep*FLOPS_PER_CORE>_p.remburst, sorted(bin_feature_list, key=lambda x: (x[3], -x[2], x[5]),))
+    itr = filter(lambda x: _OFFLINE_COMPUTE.capacity(x[2], timestep) > _p.remburst, sorted(bin_feature_list, key=lambda x: (x[3], -x[2], x[5]),))
     affinity_search_bin_id_list = [x[0] for x in itr]
     return affinity_search_bin_id_list
 

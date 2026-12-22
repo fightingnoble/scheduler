@@ -2,10 +2,13 @@ from typing import List, Dict, Tuple, Union, Any
 import gurobipy as gp
 from gurobipy import GRB, quicksum
 from utils import time_cnt
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import flop1n_error_tol_abs, time1n_error_tol_abs
 # Import necessary distribution classes
-from modeling.hardware.approach_Eq import SenVarDist, AccVarDist, Variation
+from modeling.workload_dist import SenVarDist, AccVarDist, Variation
 from offline.sched.ref_alloc_search import TaskConstraints
 
 from offline.sched.ref_alloc_search import find_legal
@@ -54,7 +57,7 @@ def check_solution_validity(
         elif isinstance(dist, AccVarDist):
             io_q = dist.exec_dist.quantile(quantile)
             load_q = dist.load_dist.quantile(quantile)
-            if n_core * (lat-io_q) * FLOPS_PER_CORE < load_q:
+            if _OFFLINE_COMPUTE.capacity(n_core, lat - io_q) < load_q:
                 return False
 
         constr = constr_core[i]
@@ -158,7 +161,8 @@ class GurobiRscSlackEstim:
                 io_q = dist.exec_dist.quantile(self.quantile)
                 
                 # Gurobi 支持二次约束: (L_i - io_q) * C_i >= load_q / FLOPS_PER_CORE
-                self.model.addQConstr((self.lat[i] - io_q - time1n_error_tol_abs) * self.core[i] >= load_q / FLOPS_PER_CORE, f"lat_core_rel_{i}")
+                demand = _OFFLINE_COMPUTE.linear_demand(TaskExecSpec(str(i), load_q, io_q))
+                self.model.addQConstr((self.lat[i] - demand.fixed_s - time1n_error_tol_abs) * self.core[i] >= demand.core_seconds, f"lat_core_rel_{i}")
 
         # 3. 核心数分配约束
         for i in range(self.K):
@@ -285,13 +289,13 @@ def HeuriRscSlackEstim(
     state = False
     while not state and len(flops_dict) > 0:                
         # 1b. 核心公式：计算理想核心数
-        ideal_cores = int(math.ceil(flops_rem / (slack_rem * FLOPS_PER_CORE)))
+        ideal_cores = _OFFLINE_COMPUTE.estimate_cores(TaskExecSpec("chain", flops_rem), slack_rem) or 0
 
         # 2. 检查约束冲突，将冲突节点“固定”
         newly_fixed_nodes = []
         for node in flops_dict:
             req_rsc_size, constr = find_legal(constr_core[node], tot_cores, ideal_cores)
-            got_latency = elim_nume_error(flops_dict[node] / req_rsc_size / FLOPS_PER_CORE)
+            got_latency = elim_nume_error(_OFFLINE_COMPUTE.predict_duration(TaskExecSpec(str(node), flops_dict[node]), req_rsc_size))
             rsc_map_w[node] = (req_rsc_size, got_latency, constr)
             if constr is not None:
                 newly_fixed_nodes.append(node)

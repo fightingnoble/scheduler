@@ -7,6 +7,9 @@ import numpy as np
 from modeling.hardware.resource_agent import Resource_model_int
 from offline.task.task_agent import ProcessInt
 from cfgs.hardware import elim_nume_error
+from modeling.hardware.exec_backend import TaskExecSpec
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import fork_pid_base
 
 class SchedulingTableInt(object): 
@@ -618,7 +621,7 @@ class SchedulingTableInt(object):
             end_idx = bisect.bisect_left([it[0] for it in self.sparse_list], flops_slot_s + chunk_len)
             for cfg_slot_s, cfg, cfg_slot_num in self.sparse_list[start_idx:end_idx]:
                 assert size == cfg[pid]
-                flops_tbd = elim_nume_error(size * cfg_slot_num * timestep * FLOPS_PER_CORE)
+                flops_tbd = _OFFLINE_COMPUTE.capacity(size, cfg_slot_num * timestep)
                 sparse_flops[cfg_slot_s][pid] = flops_tbd = min(flops_tbd, rem_flops)
                 rem_flops = elim_nume_error(rem_flops - flops_tbd)                
             assert rem_flops == 0
@@ -683,13 +686,14 @@ class SchedulingTableInt(object):
             return False
 
     @staticmethod
-    def get_core_size(_p, timestep, FLOPS_PER_CORE):
+    def get_core_size(_p, timestep, compute_model=None):
+        model = _OFFLINE_COMPUTE if compute_model is None else compute_model
         # release time round up: task should not be released earlier than the release time
         time_slot_s = int(np.ceil(_p.release_time/timestep))
         # deadline round down: task should not be finised later than the deadline
         time_slot_e = int(_p.deadline//timestep)
-        req_rsc_size = int(np.ceil(_p.remburst/(time_slot_e-time_slot_s)/timestep/FLOPS_PER_CORE))
-        return req_rsc_size
+        budget_s = (time_slot_e - time_slot_s) * timestep
+        return int(model.estimate_cores(TaskExecSpec(str(_p.pid), _p.remburst), budget_s) or 0)
         
 def dense_to_sparse(scheduling_table:np.ndarray):
     sparse_list = []

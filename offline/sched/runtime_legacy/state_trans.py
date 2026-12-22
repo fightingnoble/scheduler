@@ -3,7 +3,9 @@ import numpy as np
 import warnings
 from typing import Any, Dict, List, Tuple
 import math
-from cfgs.hardware import FLOPS_PER_CORE, elim_nume_error, numerical_error_tol_abs
+from cfgs.hardware import elim_nume_error, numerical_error_tol_abs
+from modeling.hardware.hw_adapters import create_offline_models
+_OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import trace_list
 from collections import defaultdict
 
@@ -360,7 +362,7 @@ def release_rsc(sched:SchedulingTableInt, _p:ProcessInt, mode:str,
                 
             for (s, size, l) in zip(alloc_slot_s, alloc_size, allo_slot): 
                 chunk_exp_req_rsc_size = (size*l)
-                chunk_flops = elim_nume_error(math.ceil(chunk_exp_req_rsc_size) * timestep * FLOPS_PER_CORE) 
+                chunk_flops = _OFFLINE_COMPUTE.capacity(math.ceil(chunk_exp_req_rsc_size), timestep) 
                 chunk_flops = min(rem_flops, chunk_flops)
                 rem_flops = elim_nume_error(rem_flops - chunk_flops)
                 _bin.flops_list.append((s, _p.pid, (l, size, chunk_flops)))

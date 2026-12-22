@@ -5,9 +5,8 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, List, Tuple
 
-from cfgs.hardware import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
+from modeling.hardware.hw_adapters import LegacyStochasticContextModel
 from modeling.hardware.buffer import Buffer
-from modeling.event_gen.e2e_latency import jitter_gen_biside
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 from modeling.hardware.resource_agent import Resource_model_int
@@ -55,11 +54,8 @@ class OfflinePackSimContext:
         self.barrier = None
         self.forbid_miss = forbid_miss
 
-        head_latency = AVG_HOP_NUM * LAT_PER_HOP
-        self._ctx_size_gen = jitter_gen_biside(1, {"scale": 0.2}, size=1, seed=sched_tab.id)
-        self.get_ctx_lat = (
-            lambda x=1: (self._ctx_size_gen() + 0.8) * GLB_BUFFER_SIZE_PER_CORE * x / BW_DRAM + head_latency
-        )
+        self.ctx_model = LegacyStochasticContextModel(seed=sched_tab.id)
+        self.get_ctx_lat = lambda x=1: self.ctx_model.sample(x).latency_s
 
     def get_queues(self):
         return (
@@ -99,6 +95,7 @@ class OfflinePackSimContext:
         bin_list: List[SchedulingTableInt],
         num_cores: int,
         args: Any,
+        comm_model: Any = None,
     ):
         tabs = bin_list if bin_list else [SchedulingTableInt(num_cores, 1, 0, "bin_glb_dynamic")]
         exec_para = dict(
@@ -116,6 +113,6 @@ class OfflinePackSimContext:
         msg_dispatcher = MsgDispatcher(len(tabs))
         jitter_para = getattr(args, "jitter_sim_para", None)
         seed = getattr(args, "seed", 0)
-        a_data_pipe = DataPipe("activation", len(tabs), jitter_sim_para=jitter_para, seed=seed)
-        w_data_pipe = DataPipe("weight", len(tabs), jitter_sim_para=jitter_para, seed=seed)
+        a_data_pipe = DataPipe("activation", len(tabs), jitter_sim_para=jitter_para, seed=seed, comm_model=comm_model)
+        w_data_pipe = DataPipe("weight", len(tabs), jitter_sim_para=jitter_para, seed=seed, comm_model=comm_model)
         return sim_ctx, msg_dispatcher, a_data_pipe, w_data_pipe
