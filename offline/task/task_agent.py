@@ -4,8 +4,8 @@ from typing import TYPE_CHECKING
 import warnings
 
 if TYPE_CHECKING:
-    from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
-    from modeling.hardware.buffer import Data
+    from modeling.hardware.legacy.buffer import Buffer, EventCache, TriggerCache
+    from modeling.hardware.legacy.buffer import Data
 
 from dataclasses import dataclass, field, InitVar, asdict
 import bisect
@@ -16,11 +16,11 @@ import math
 from cfgs.hardware import elim_nume_error, numerical_tol_bit
 from offline.offline_vars import time1n_error_tol_abs
 from offline.support.Context_message import ContextMsg
-from modeling.hardware.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
+from modeling.hardware.legacy.resource_agent import DDL_reservation, RT_reservation, dummy_reservation
 from modeling.event_gen.e2e_latency import jitter_gen_biside
 from modeling.workload_dist import AccVarDist, SenVarDist, Variation
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.ref_alloc_search import find_legal
 from offline.sched.ref_alloc_search import TaskConstraints

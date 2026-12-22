@@ -8,7 +8,7 @@ from .approach_def import Acc_p, BaseProcessor, Sen_p, MyGraph, GlobalEvent_t, s
 from .approach_sched import PartitionConfig
 from cfgs.hardware import elim_nume_error
 from modeling.sim_time import set_time_unit, time_eq, time_gt, time_gtq, time_lt, time_add, time_sub
-from modeling.hardware.hw_adapters import create_execution_backend
+from modeling.hardware.selector import create_execution_backend
 from .approach_initiator import instantiate_processors, instantiate_mygraph_from_json, get_partition_info
 from utils import load_pickle
 

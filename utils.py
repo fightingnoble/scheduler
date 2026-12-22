@@ -36,8 +36,10 @@ def check_parents_path(save_path):
 
 _LEGACY_PICKLE_MODULE_MAP = {
     "sched.scheduling_table": "offline.sched.scheduling_table",
-    "model.resource_agent": "modeling.hardware.resource_agent",
-    "model.buffer": "modeling.hardware.buffer",
+    "model.resource_agent": "modeling.hardware.legacy.resource_agent",
+    "modeling.hardware.resource_agent": "modeling.hardware.legacy.resource_agent",
+    "model.buffer": "modeling.hardware.legacy.buffer",
+    "modeling.hardware.buffer": "modeling.hardware.legacy.buffer",
     "task.task_agent": "offline.task.task_agent",
     "model.task_queue_agent": "offline.support.task_queue_agent",
 }

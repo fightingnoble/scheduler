@@ -4,17 +4,12 @@ import math
 import pytest
 
 from cfgs.hardware import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
-from modeling.hardware.exec_backend import CommModel, LegacyContextModel, PlacementMemoryHook
-from modeling.hardware.hw_adapters import (
-    BufferMemoryHook,
-    LegacyPerfCommAdapter,
-    LegacyStochasticContextModel,
-    LinearCorePlacementAdapter,
-    NoCCommAdapter,
-    build_1d_core_map,
-)
-from modeling.hardware.noc import aggregate_model
-from modeling.hardware.performance import avg_trasfer_time
+from modeling.hardware.comm.legacy_perf import LegacyPerfCommAdapter, avg_trasfer_time
+from modeling.hardware.comm.noc import NoCCommAdapter, aggregate_model
+from modeling.hardware.interfaces import CommModel, LegacyContextModel, PlacementMemoryHook
+from modeling.hardware.placement.linear_1d import LinearCorePlacementAdapter, build_1d_core_map
+from modeling.hardware.placement.memory import BufferMemoryHook
+from modeling.hardware.reallocation.legacy_context import LegacyStochasticContextModel
 
 
 def test_build_1d_core_map_advances_start():

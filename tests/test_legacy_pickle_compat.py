@@ -4,7 +4,7 @@ import pickle
 
 import pytest
 
-from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.legacy.resource_agent import Resource_model_int
 from offline.sched.scheduling_table import SchedulingTableInt
 from utils import load_pickle
 
@@ -19,20 +19,20 @@ def test_load_pickle_reads_normal_pickle(tmp_path):
 def test_load_pickle_remaps_legacy_module_paths(tmp_path):
     # Use protocol=0 (newline-delimited GLOBAL opcodes) so module names can be rewritten cleanly.
     raw = pickle.dumps(Resource_model_int(size=2), protocol=0)
-    legacy_raw = raw.replace(b"modeling.hardware.resource_agent", b"model.resource_agent")
-    assert b"model.resource_agent" in legacy_raw
-
-    p = tmp_path / "legacy_res.pkl"
-    p.write_bytes(legacy_raw)
-    loaded = load_pickle(p)
-    assert isinstance(loaded, Resource_model_int)
-    assert loaded.size == 2
+    for old_mod in (b"model.resource_agent", b"modeling.hardware.resource_agent"):
+        legacy_raw = raw.replace(b"modeling.hardware.legacy.resource_agent", old_mod)
+        assert old_mod in legacy_raw
+        p = tmp_path / f"legacy_res_{old_mod.decode()}.pkl"
+        p.write_bytes(legacy_raw)
+        loaded = load_pickle(p)
+        assert isinstance(loaded, Resource_model_int)
+        assert loaded.size == 2
 
     raw_tab = pickle.dumps(SchedulingTableInt(num_resources=2, num_time_slots=1, id=0, name="t"), protocol=0)
     legacy_tab = (
         raw_tab
         .replace(b"offline.sched.scheduling_table", b"sched.scheduling_table")
-        .replace(b"modeling.hardware.resource_agent", b"model.resource_agent")
+        .replace(b"modeling.hardware.legacy.resource_agent", b"model.resource_agent")
     )
     p_tab = tmp_path / "legacy_tab.pkl"
     p_tab.write_bytes(legacy_tab)

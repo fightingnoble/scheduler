@@ -8,7 +8,7 @@ import numpy as np
 
 import matplotlib.colors as mcolors
 from matplotlib import pyplot as plt
-from modeling.hardware.hw_adapters import LinearCorePlacementAdapter
+from modeling.hardware.selector import create_placement_hook
 
 def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int, str], time_step:float = 1e-6,
                     show=False, save=False, save_path="task_layout_compact.pdf", 
@@ -99,7 +99,7 @@ def get_task_layout_compact(bin_list:List[SchedulingTableInt], pid2name:Dict[int
                 ax.axvline(e, color='black', linestyle='-', linewidth=0.5)
 
                 # update the position dict via unified 1D placement hook
-                LinearCorePlacementAdapter().sync_position_dict(
+                create_placement_hook("1d").sync_position_dict(
                     f"bin_{bin_idx}", position_dict, rsc_map,
                     core_pool=range(bin_spatial_size), preserve_order=True,
                 )
@@ -289,7 +289,7 @@ def get_task_layout_compact1bin(bin_list:List[SchedulingTableInt], pid2name:Dict
                 ax.axvline(e, color='black', linestyle='-', linewidth=0.5)
 
                 # update the position dict via unified 1D placement hook
-                LinearCorePlacementAdapter().sync_position_dict(
+                create_placement_hook("1d").sync_position_dict(
                     f"bin_{bin_idx}", position_dict, rsc_map,
                     core_pool=range(bin_spatial_size), preserve_order=True,
                 )

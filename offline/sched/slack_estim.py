@@ -12,8 +12,8 @@ if TYPE_CHECKING:
     from networkx import DiGraph
 from typing import List, Any, Dict, Tuple, Union
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.packing_solver.chain_slack_assign import GurobiRscSlackEstim, HeuriRscSlackEstim
 from modeling.workload_dist import SenVarDist

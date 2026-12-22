@@ -262,7 +262,20 @@ def cmd_e2e_baseline(args: argparse.Namespace) -> int:
 
 
 
-FORBIDDEN_HW_MODULES = ("modeling.hardware.approach_Eq", "modeling.hardware.performance")
+FORBIDDEN_HW_PREFIXES = (
+    "modeling.hardware.compute",
+    "modeling.hardware.comm",
+    "modeling.hardware.reallocation",
+    "modeling.hardware.placement",
+    "modeling.hardware.simulators",
+    "modeling.hardware.approach_Eq",
+    "modeling.hardware.performance",
+    "modeling.hardware.noc",
+    "modeling.hardware.mapper",
+    "modeling.hardware.exec_backend",
+    "modeling.hardware.hw_adapters",
+)
+FORBIDDEN_APPROACH_ONLY_PREFIXES = ("modeling.hardware.legacy",)
 FORBIDDEN_HW_CONSTANTS = frozenset({
     "FLOPS_PER_CORE",
     "BW_DRAM",
@@ -274,19 +287,28 @@ FORBIDDEN_HW_CONSTANTS = frozenset({
 })
 
 
+def _is_forbidden_hw_module(mod: str, is_approach: bool) -> bool:
+    if any(mod == p or mod.startswith(p + ".") for p in FORBIDDEN_HW_PREFIXES):
+        return True
+    if is_approach and any(mod == p or mod.startswith(p + ".") for p in FORBIDDEN_APPROACH_ONLY_PREFIXES):
+        return True
+    return False
+
+
 def find_hw_boundary_violations() -> list[str]:
     violations: list[str] = []
     for rel in _active_py_files():
         if not rel.startswith(("approach/", "offline/")):
             continue
+        is_approach = rel.startswith("approach/")
         tree = ast.parse((ROOT / rel).read_text(encoding="utf-8", errors="ignore"), filename=rel)
         for node in ast.walk(tree):
             if isinstance(node, ast.Import):
                 for alias in node.names:
-                    if alias.name in FORBIDDEN_HW_MODULES:
+                    if _is_forbidden_hw_module(alias.name, is_approach):
                         violations.append(f"{rel}:{node.lineno}: forbidden import {alias.name}")
             elif isinstance(node, ast.ImportFrom) and node.module:
-                if node.module in FORBIDDEN_HW_MODULES:
+                if _is_forbidden_hw_module(node.module, is_approach):
                     violations.append(f"{rel}:{node.lineno}: forbidden import from {node.module}")
                 elif node.module == "cfgs.hardware":
                     for alias in node.names:

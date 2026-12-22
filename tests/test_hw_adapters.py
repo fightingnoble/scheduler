@@ -2,8 +2,9 @@
 
 import pytest
 
-from modeling.hardware.buffer import Buffer, Data, LifeTimeModel
-from modeling.hardware.exec_backend import (
+from modeling.hardware.comm.noc import NoCCommAdapter, aggregate_model, ideal_model
+from modeling.hardware.compute.performance import PerformanceComputeAdapter
+from modeling.hardware.interfaces import (
     CommModel,
     ComputeModel,
     PlacementMemoryHook,
@@ -11,16 +12,11 @@ from modeling.hardware.exec_backend import (
     TaskExecSpec,
     TaskExecState,
 )
-from modeling.hardware.hw_adapters import (
-    BufferMemoryHook,
-    MemMapMemoryHook,
-    MeshPlacementAdapter,
-    NoCCommAdapter,
-    PerformanceComputeAdapter,
-    create_execution_backend,
-)
-from modeling.hardware.mapper.tile_2d_mesh_mapper_fixed import Tile2DMeshMapper
-from modeling.hardware.noc import aggregate_model, ideal_model
+from modeling.hardware.legacy.buffer import Buffer, Data, LifeTimeModel
+from modeling.hardware.placement.memory import BufferMemoryHook, MemMapMemoryHook
+from modeling.hardware.placement.mesh_2d import MeshPlacementAdapter
+from modeling.hardware.placement.tile_2d_mesh import Tile2DMeshMapper
+from modeling.hardware.selector import create_execution_backend
 
 
 def test_aggregate_drains_from_last_absolute_timestamp():
@@ -75,7 +71,7 @@ def test_buffer_reclaims_every_evicted_byte(verbose):
 
 
 def test_mem_map_split_merge_and_fit_indices():
-    from modeling.hardware.mapper.mem_planner import Block, MemMap
+    from modeling.hardware.placement.mem_planner import Block, MemMap
 
     mem = MemMap(30)
     mem.alloc(0, 2, 3, 0)

@@ -4,11 +4,11 @@ from collections import OrderedDict, defaultdict
 import math
 import bisect
 import numpy as np
-from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.legacy.resource_agent import Resource_model_int
 from offline.task.task_agent import ProcessInt
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import fork_pid_base
 

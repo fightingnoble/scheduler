@@ -134,7 +134,7 @@ def _normalize_task_timing(graph, pid_to_name, packed_pids):
 
 
 def _run_pipeline_worker(scenario: str, output_root: Path):
-    from modeling.hardware.approach_Eq import set_time_unit
+    from modeling.sim_time import set_time_unit
     import approach_setup
 
     output_root.mkdir(parents=True, exist_ok=True)

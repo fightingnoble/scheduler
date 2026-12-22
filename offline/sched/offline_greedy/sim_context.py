@@ -5,11 +5,11 @@ from __future__ import annotations
 from collections import defaultdict
 from typing import Any, Dict, List, Tuple
 
-from modeling.hardware.hw_adapters import LegacyStochasticContextModel
-from modeling.hardware.buffer import Buffer
+from modeling.hardware.selector import create_legacy_context_model
+from modeling.hardware.legacy.buffer import Buffer
 from offline.support.lru import LRUCache
 from offline.support.data_pipe import DataPipe, MsgDispatcher
-from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.legacy.resource_agent import Resource_model_int
 from offline.support.task_queue_agent import TaskQueue
 from offline.sched.scheduling_table import SchedulingTableInt
 
@@ -54,7 +54,7 @@ class OfflinePackSimContext:
         self.barrier = None
         self.forbid_miss = forbid_miss
 
-        self.ctx_model = LegacyStochasticContextModel(seed=sched_tab.id)
+        self.ctx_model = create_legacy_context_model("stochastic", seed=sched_tab.id)
         self.get_ctx_lat = lambda x=1: self.ctx_model.sample(x).latency_s
 
     def get_queues(self):

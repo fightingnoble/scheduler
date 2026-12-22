@@ -1,10 +1,10 @@
 from typing import Dict, List, Tuple
 from queue import Queue
-from modeling.hardware.hw_adapters import LegacyStochasticContextModel
+from modeling.hardware.selector import create_legacy_context_model
 
-from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
-from modeling.hardware.buffer import Buffer
-from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.legacy.buffer import Buffer, EventCache, TriggerCache
+from modeling.hardware.legacy.buffer import Buffer
+from modeling.hardware.legacy.resource_agent import Resource_model_int
 from modeling.event_gen.e2e_latency import jitter_gen_biside
 from offline.support.task_queue_agent import TaskQueue 
 from offline.support.lru import LRUCache
@@ -191,7 +191,7 @@ class Scheduler(object):
         # bandwidth: 100GB/s
         # direction: off-chip -> on-chip, on-chip -> off-chip
         # latency: 100ns
-        self.ctx_model = LegacyStochasticContextModel(seed=_SchedTab.id)
+        self.ctx_model = create_legacy_context_model("stochastic", seed=_SchedTab.id)
         self.roll_size = self.ctx_model.roll_payload_bytes
         self.get_ctx_lat = lambda x=1: self.ctx_model.sample(x).latency_s
         self.overprovision_rate = exec_t_comp_ratioB

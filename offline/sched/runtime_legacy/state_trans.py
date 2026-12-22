@@ -4,13 +4,13 @@ import warnings
 from typing import Any, Dict, List, Tuple
 import math
 from cfgs.hardware import elim_nume_error, numerical_error_tol_abs
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import trace_list
 from collections import defaultdict
 
-from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
-from modeling.hardware.buffer import Buffer, Data
+from modeling.hardware.legacy.buffer import Buffer, EventCache, TriggerCache
+from modeling.hardware.legacy.buffer import Buffer, Data
 from offline.support.task_queue_agent import TaskQueue 
 from offline.support.data_pipe import MsgDispatcher
 from offline.support.Context_message import ContextMsg

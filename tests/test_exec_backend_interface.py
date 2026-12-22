@@ -5,29 +5,31 @@ from __future__ import annotations
 import pytest
 
 from modeling import sim_time
-from modeling.hardware.approach_Eq import (
+from modeling.hardware.comm.ideal import IdealCommModel
+from modeling.hardware.compute.ideal import (
+    IdealComputeModel,
     cal_cost,
     estimate_resource_requirement,
     sim_comp_time,
-    trasfer_realloc_as_task,
     update_task_progress,
 )
-from modeling.hardware.exec_backend import (
+from modeling.hardware.interfaces import (
     CommEventQueue,
     CommModel,
     CommTransfer,
     ComputeModel,
-    IdealCommModel,
-    IdealComputeModel,
-    IdealExecutionBackend,
     LinearDemand,
     LinearPlanningModel,
     ReallocationBound,
-    StaticReallocationBound,
     StepResult,
     TaskExecSpec,
     TaskExecState,
 )
+from modeling.hardware.reallocation.static_bound import (
+    StaticReallocationBound,
+    trasfer_realloc_as_task,
+)
+from modeling.hardware.simulators.composite import IdealExecutionBackend
 
 
 class _DelayedMockCompute:

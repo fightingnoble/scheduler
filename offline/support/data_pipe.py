@@ -19,15 +19,15 @@
 from __future__ import annotations
 import math
 from offline.support.task_queue_agent import TaskQueue
-from modeling.hardware.buffer import Data, Buffer
+from modeling.hardware.legacy.buffer import Data, Buffer
 from typing import Any, List, Dict, Callable, Generator
 from queue import Queue
 import numpy as np
 from cfgs.hardware import numerical_tol_bit
 from offline.offline_vars import numerical_error_tol_rel
 from offline.support.Context_message import ContextMsg
-from modeling.hardware.exec_backend import CommModel
-from modeling.hardware.hw_adapters import LegacyPerfCommAdapter
+from modeling.hardware.interfaces import CommModel
+from modeling.hardware.selector import create_comm_model
 
 class DataPipe:
     def __init__(self, data_type, num_reciever:int, 
@@ -48,7 +48,7 @@ class DataPipe:
         
         self.comm_model: CommModel = (
             comm_model if comm_model is not None
-            else LegacyPerfCommAdapter(ideal=ideal, jitter_sim_para=jitter_sim_para, seed=seed)
+            else create_comm_model("legacy_perf", ideal=ideal, jitter_sim_para=jitter_sim_para, seed=seed)
         )
         self._curr_t: float = 0.0
         self.get_io_lat = lambda size: self.comm_model.estimate_latency("0", "0", size, self._curr_t)

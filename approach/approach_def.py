@@ -10,7 +10,8 @@ import numpy as np
 import time
 from modeling.sim_time import time_eq, time_gt, time_gtq, time_lt, time_add
 from modeling.workload_dist import Variation, cal_load, dist_from_dict
-from modeling.hardware.exec_backend import ComputeModel, IdealComputeModel, TaskExecSpec, TaskExecState
+from modeling.hardware.interfaces import ComputeModel, TaskExecSpec, TaskExecState
+from modeling.hardware.selector import create_compute_model
 import re
 
 
@@ -309,8 +310,8 @@ class BaseProcessor:
         # 统一的基础属性
         self.id = id
         self.base_pwr = base_pwr
-        self.compute_model:ComputeModel = compute_model if compute_model is not None else IdealComputeModel(base_power=base_pwr)
-        self._r_compute_model:ComputeModel = IdealComputeModel(base_power=1.0)
+        self.compute_model:ComputeModel = compute_model if compute_model is not None else create_compute_model("ideal", base_power=base_pwr)
+        self._r_compute_model:ComputeModel = create_compute_model("ideal", base_power=1.0)
         self.G_ptr = G
         self.cap = cap
         self.mapped_node = set()

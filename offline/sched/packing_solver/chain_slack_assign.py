@@ -3,8 +3,8 @@ import gurobipy as gp
 from gurobipy import GRB, quicksum
 from utils import time_cnt
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import flop1n_error_tol_abs, time1n_error_tol_abs
 # Import necessary distribution classes

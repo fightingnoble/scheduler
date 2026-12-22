@@ -33,7 +33,7 @@ def test_mem_planner(
     
     event_range = hyper_p * (n_p+warmup)
 
-    from modeling.hardware.mapper.mem_planner import Block, test_priority_mapper, \
+    from modeling.hardware.placement.mem_planner import Block, test_priority_mapper, \
         test_seq_mapper, CyclicBlock, test_cyclic_mapper, load_block_list_from_json
 
     # build block list

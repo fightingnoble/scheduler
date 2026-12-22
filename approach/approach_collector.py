@@ -10,7 +10,8 @@ import os
 from functools import reduce
 from modeling.sim_time import time_gt
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.exec_backend import ComputeModel, IdealComputeModel
+from modeling.hardware.interfaces import ComputeModel
+from modeling.hardware.selector import create_compute_model
 from modeling.ref_tdigest import TDigestStreamingHistogram # Assuming ref_tdigest.py is in the same directory
 import numpy as np
 import matplotlib.pyplot as plt
@@ -54,7 +55,7 @@ class StatisticsCollector:
             K: T-Digest internal merging parameter.
         """
         # partition info
-        self.compute_model: ComputeModel = compute_model if compute_model is not None else IdealComputeModel()
+        self.compute_model: ComputeModel = compute_model if compute_model is not None else create_compute_model("ideal")
         self.partition_realloc_stats = {}
         self._delta = delta
         self._K = K

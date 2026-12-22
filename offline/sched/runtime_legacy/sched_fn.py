@@ -6,16 +6,16 @@ from copy import deepcopy
 from typing import Any, List
 from queue import Queue
 from cfgs.hardware import elim_nume_error, numerical_error_tol_abs
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.offline_vars import flop1u_error_tol_bit
 from utils import core_distr
 from functools import reduce
 
-from modeling.hardware.buffer import Buffer, EventCache, TriggerCache
-from modeling.hardware.buffer import Buffer, Data
-from modeling.hardware.resource_agent import Resource_model_int
+from modeling.hardware.legacy.buffer import Buffer, EventCache, TriggerCache
+from modeling.hardware.legacy.buffer import Buffer, Data
+from modeling.hardware.legacy.resource_agent import Resource_model_int
 from offline.support.data_pipe import DataPipe, MsgDispatcher
 from offline.support.wartermark_strategy import WatermarkStrategy
 

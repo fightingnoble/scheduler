@@ -3,11 +3,11 @@ import math, re
 from typing import Any, Dict, List, Optional, Union
 from utils import load_pickle
 
-from modeling.hardware.buffer import EventCache, TriggerCache
-from modeling.hardware.buffer import Data
+from modeling.hardware.legacy.buffer import EventCache, TriggerCache
+from modeling.hardware.legacy.buffer import Data
 from offline.support.Context_message import ContextMsg
 from offline.support.data_pipe import DataPipe
-from modeling.hardware.hw_adapters import LinearCorePlacementAdapter, build_1d_core_map
+from modeling.hardware.selector import build_1d_core_map, create_placement_hook
 
 from offline.task.task_agent import ProcessInt
 from offline.sched.scheduling_table import SchedulingTableInt, Resource_model_int
@@ -334,7 +334,7 @@ def core_mapping_1d(core_num_list:List[int]):
 
 
 def update_phy_posi(sched:Any, position_dict, pre_rsc, rsc_map, expired_pid, old_pid, new_pid):
-    LinearCorePlacementAdapter().sync_position_dict(
+    create_placement_hook("1d").sync_position_dict(
         "legacy_runtime", position_dict, rsc_map, core_pool=sched.core_map,
     )
 

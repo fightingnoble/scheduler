@@ -35,7 +35,8 @@ def test_public_symbols_available():
     from approach.approach_sim import run_simulation
     from approach_setup import setup_benchmark
     from approach.approach_collector import StatisticsCollector
-    from modeling.hardware.approach_Eq import set_time_unit, trasfer_realloc_as_task
+    from modeling.hardware.reallocation.static_bound import trasfer_realloc_as_task
+    from modeling.sim_time import set_time_unit
     from approach.approach_initiator import instantiate_processors, get_partition_info
     assert callable(setup_benchmark) and callable(run_simulation)
 
@@ -66,7 +67,7 @@ def test_package_init_lazy():
 
 
 def test_pickle_roundtrip_package_path():
-    from modeling.hardware.approach_Eq import set_time_unit
+    from modeling.sim_time import set_time_unit
     from approach.approach_def import Acc_p
     assert pickle.loads(pickle.dumps(set_time_unit)) is set_time_unit
     assert pickle.loads(pickle.dumps(Acc_p)) is Acc_p

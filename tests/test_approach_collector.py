@@ -8,7 +8,9 @@ import re
 import json
 import os
 from functools import reduce
-from modeling.hardware.approach_Eq import time_gt, elim_nume_error, cal_cost
+from cfgs.hardware import elim_nume_error
+from modeling.hardware.compute.ideal import cal_cost
+from modeling.sim_time import time_gt
 from modeling.ref_tdigest import TDigestStreamingHistogram # Assuming ref_tdigest.py is in the same directory
 import numpy as np
 import pytest

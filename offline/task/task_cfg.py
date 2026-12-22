@@ -9,7 +9,7 @@ import pandas as pd
 import ast
 
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.selector import create_offline_models
 _, _OFFLINE_COMM = create_offline_models()
 from offline.offline_vars import fork_pid_base, max_fork_candi_num, max_fork_pid
 from offline.task.task_agent import TaskInt, TaskIntAttr

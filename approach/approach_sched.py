@@ -17,7 +17,7 @@ from modeling.sim_time import (
     time_gt,
 )
 from modeling.workload_dist import cal_load
-from modeling.hardware.exec_backend import TaskExecSpec, TaskExecState
+from modeling.hardware.interfaces import TaskExecSpec, TaskExecState
 from .approach_def import Acc_p, print_if_verbose
 
 

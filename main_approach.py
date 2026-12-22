@@ -2,7 +2,7 @@ from approach.approach_def import set_verbose_output, set_realloc_disabled
 from approach.approach_sched import PartitionConfig
 from cfgs.case_names import case_name_bp
 from modeling.sim_time import set_time_unit
-from modeling.hardware.hw_adapters import create_execution_backend
+from modeling.hardware.selector import create_execution_backend
 from approach.approach_initiator import instantiate_processors, get_partition_info, initialize_events
 from approach.approach_sim import run_simulation
 from approach_setup import setup_benchmark

@@ -5,8 +5,8 @@ from collections import OrderedDict
 import math
 import numpy as np
 
-from modeling.hardware.exec_backend import TaskExecSpec
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.interfaces import TaskExecSpec
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.task.task_agent import ProcessInt
 from offline.support.lru import LRUCache

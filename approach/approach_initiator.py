@@ -1,5 +1,5 @@
 from cfgs.hardware import elim_nume_error
-from modeling.hardware.hw_adapters import create_execution_backend
+from modeling.hardware.selector import create_execution_backend
 from modeling.workload_dist import get_task_load_and_base_size
 from .approach_def import Sen_p, MyGraph, GlobalEvent_t, print_if_verbose
 from .approach_sched import acc_p_factory, PartitionConfig

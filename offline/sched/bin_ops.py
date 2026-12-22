@@ -7,7 +7,7 @@ if TYPE_CHECKING:
 
 import numpy as np
 from cfgs.hardware import numerical_tol_bit
-from modeling.hardware.hw_adapters import create_offline_models
+from modeling.hardware.selector import create_offline_models
 _OFFLINE_COMPUTE, _ = create_offline_models()
 from offline.sched.scheduling_table import SchedulingTableInt, get_freespace_features
 

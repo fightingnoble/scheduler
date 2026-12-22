@@ -4,7 +4,7 @@ import math
 from types import SimpleNamespace
 
 from cfgs.hardware import AVG_HOP_NUM, BW_DRAM, GLB_BUFFER_SIZE_PER_CORE, LAT_PER_HOP
-from modeling.hardware.exec_backend import ContextSample
+from modeling.hardware.interfaces import ContextSample
 from offline.sched.runtime_legacy.sched_utils import data_prefetching
 from offline.sched.runtime_legacy.state_trans import check_complete
 from offline.support.data_pipe import DataPipe
