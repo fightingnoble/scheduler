@@ -109,6 +109,8 @@ def input_parser():
     parser.add_argument("--file_suffix", default="", type=str, help="file suffix")
     parser.add_argument("--i_file_suffix", default="", type=str, help="file suffix")
     parser.add_argument("--barrier_dis", default=False, action="store_true", help="disable barrier")
+    parser.add_argument("--realloc_mode", default=None, choices=["off", "partition", "subset"],
+                        help="switching overhead mode: off, partition, subset")
     parser.add_argument("--data_lifetime_mode", default="static", type=str, help="lifetime mode: most_recent, ref_count, timeout, watermark") 
     
     parser.add_argument("--exec_t_comp_ratioA", default=0.95, type=float, help="temporal ratio")

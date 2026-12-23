@@ -8,6 +8,7 @@ import re
 import json
 import os
 from functools import reduce
+from itertools import chain
 from modeling.sim_time import time_gt
 from cfgs.hardware import elim_nume_error
 from modeling.hardware.interfaces import ComputeModel
@@ -258,7 +259,10 @@ class StatisticsCollector:
         # update per-hyperperiod worst e2e
         self._record_period_e2e_candidate(finish_t_rel)
 
-    def record_realloc(self, partition_id: str, delta_ld: float, task_list: List[str]):
+    def record_realloc(
+        self, partition_id: str, delta_ld: float, task_list: List[str],
+        affected_cores: int | None = None,
+    ):
         """
         Records reallocation overhead each time the remaining realloc tasks are updated.
         Maintains per-task realloc overhead and per-hyperperiod overhead.
@@ -266,6 +270,18 @@ class StatisticsCollector:
         # Update per-task realloc overhead (own time)
         for task_name in task_list:
             self.task_curr_stat[task_name]['realloc'] += delta_ld
+
+        if affected_cores is not None:
+            if partition_id in self.partition_realloc_stats:
+                stats = self.partition_realloc_stats[partition_id]
+                part_cap = stats['cap']
+                # Convert subset time to equivalent full-partition time.
+                self.part_realloc_curr[partition_id] += delta_ld * (affected_cores / part_cap) if part_cap > 0 else 0.0
+                delta_cost = self.compute_model.capacity(affected_cores, delta_ld)
+                self.system_realloc_cost += delta_cost
+            else:
+                self.part_realloc_curr[partition_id] += delta_ld
+            return
         
         # Update per-part realloc overhead
         self.part_realloc_curr[partition_id] += delta_ld
@@ -348,9 +364,10 @@ class StatisticsCollector:
         Records per-hyperperiod overhead at the end of a period.
         """        
         # Process per-part realloc overhead
-        for part_id in list(self.part_realloc_curr.keys()):
-            realloc_time = self.part_realloc_curr.pop(part_id)
-            realloc_num = self.part_realloc_num.pop(part_id)
+        part_ids = list(dict.fromkeys(chain(self.part_realloc_curr.keys(), self.part_realloc_num.keys())))
+        for part_id in part_ids:
+            realloc_time = self.part_realloc_curr.pop(part_id, 0.0)
+            realloc_num = self.part_realloc_num.pop(part_id, 0)
             self.dist_per_part_realloc[part_id].add(
                 elim_nume_error(realloc_time/T_hp)
             )

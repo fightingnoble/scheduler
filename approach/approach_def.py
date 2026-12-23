@@ -10,13 +10,15 @@ import numpy as np
 import time
 from modeling.sim_time import time_eq, time_gt, time_gtq, time_lt, time_add
 from modeling.workload_dist import Variation, cal_load, dist_from_dict
-from modeling.hardware.interfaces import ComputeModel, TaskExecSpec, TaskExecState
+from modeling.hardware.interfaces import ComputeModel, ReallocationBound, TaskExecSpec, TaskExecState
 from modeling.hardware.selector import create_compute_model
 import re
 
 
 VERBOSE_OUTPUT = False
 REALLOC_DISABLED = False  # 禁止切换开销
+REALLOC_MODES = ("off", "partition", "subset")
+_REALLOC_MODE_OVERRIDE: str | None = None
 MISS_DISABLED = False     # 禁止miss检测
 DROP_DISABLED = False     # 禁止drop
 
@@ -25,9 +27,26 @@ def set_verbose_output(verbose: bool):
     global VERBOSE_OUTPUT
     VERBOSE_OUTPUT = verbose
 
+def set_realloc_mode(mode: str | None):
+    """Set the global override, or restore each policy's default with None."""
+    global REALLOC_DISABLED, _REALLOC_MODE_OVERRIDE
+    if mode is not None and mode not in REALLOC_MODES:
+        raise ValueError(f"Invalid reallocation mode: {mode!r}")
+    _REALLOC_MODE_OVERRIDE = mode
+    REALLOC_DISABLED = mode == "off"
+
+def get_realloc_mode() -> str:
+    if REALLOC_DISABLED:
+        return "off"
+    return _REALLOC_MODE_OVERRIDE if _REALLOC_MODE_OVERRIDE is not None else "partition"
+
 def set_realloc_disabled(realloc_disabled: bool):
-    global REALLOC_DISABLED
-    REALLOC_DISABLED = realloc_disabled
+    global REALLOC_DISABLED, _REALLOC_MODE_OVERRIDE
+    REALLOC_DISABLED = bool(realloc_disabled)
+    if REALLOC_DISABLED:
+        _REALLOC_MODE_OVERRIDE = "off"
+    elif _REALLOC_MODE_OVERRIDE == "off":
+        _REALLOC_MODE_OVERRIDE = None
 
 def set_miss_disabled(miss_disabled: bool):
     global MISS_DISABLED
@@ -45,9 +64,8 @@ def get_miss_disabled():
     global MISS_DISABLED
     return MISS_DISABLED
 
-def get_realloc_disabled():
-    global REALLOC_DISABLED
-    return REALLOC_DISABLED
+def get_realloc_disabled() -> bool:
+    return REALLOC_DISABLED or _REALLOC_MODE_OVERRIDE == "off"
 
 
 def print_if_verbose(*args, **kwargs):
@@ -427,6 +445,8 @@ class BaseProcessor:
         # Print res_map if it exists
         if hasattr(self, 'res_map'):
             print(f"\t\tRes_map: {self.res_map}")
+        if getattr(self, "realloc_rem", None):
+            print(f"\t\tRealloc_rem: {self.realloc_rem}")
         # Print slack_map if it exists
         if hasattr(self, 'slack_map'):
             print(f"\t\tSlack_map: {self.slack_map}")
@@ -460,6 +480,8 @@ class BaseProcessor:
         
         # 检查是否有资源分配
         if hasattr(self, 'res_map') and self.res_map:
+            return True
+        if getattr(self, "realloc_rem", None):
             return True
         
         # 检查是否有状态变化
@@ -535,8 +557,18 @@ class Sen_p(BaseProcessor):
         return duation_sen_p
 
 class Acc_p(BaseProcessor):
-    def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None, compute_model:ComputeModel=None):
+    def __init__(
+        self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None,
+        compute_model: ComputeModel = None, realloc_mode: str | None = None,
+        realloc_bound: ReallocationBound | None = None,
+    ):
+        if realloc_mode is not None and realloc_mode not in REALLOC_MODES:
+            raise ValueError(f"Invalid reallocation mode: {realloc_mode!r}")
         super(Acc_p, self).__init__(id, cap, base_pwr, G, mapped_node, stats_collector, compute_model=compute_model)
+        self.realloc_mode = realloc_mode
+        self._default_realloc_mode = "partition"
+        self.realloc_bound = realloc_bound
+        self.realloc_rem: dict[str, float] = {}
 
         # all keys in res_map should be in running
         # running: records the remaining load of task that is selected to be issued, including the system task "R"
@@ -555,6 +587,26 @@ class Acc_p(BaseProcessor):
         self.trigger_cond: Callable
         self.curr_slot_index = 0
         self.drop_timeout = True
+
+    def effective_realloc_mode(self) -> str:
+        if self.realloc_mode is not None:
+            return self.realloc_mode
+        if REALLOC_DISABLED:
+            return "off"
+        if _REALLOC_MODE_OVERRIDE is not None:
+            return _REALLOC_MODE_OVERRIDE
+        return self._default_realloc_mode
+
+    def _subset_swt_lat(self, affected_cores: int) -> float:
+        if affected_cores <= 0:
+            return 0.0
+        if self.realloc_bound is not None:
+            return self.realloc_bound.upper_bound(affected_cores)
+        return self.swt_lat
+
+    def clear_timeout(self, node):
+        self.realloc_rem.pop(node, None)
+        super().clear_timeout(node)
     
     @property
     def drop(self):
@@ -587,8 +639,8 @@ class Acc_p(BaseProcessor):
     def update_run(self, pred_t, curr_t) -> bool:
         """
         Updates the remaining workload for running tasks and checks for finishing events.
-        All tasks depends on the system state, 
-        the remining load is updated only if the system state is "S" 
+        A partition switch stalls all tasks. During a subset switch, tasks with
+        unchanged allocations continue computing.
         """
         # 保护：第一次调用时pred_t为-inf，直接返回
         if time_lt(pred_t, 0):
@@ -618,6 +670,64 @@ class Acc_p(BaseProcessor):
                 task_list = list(self.res_map.keys())  # 假设ready队列中的任务受realloc影响
                 # 内部会使用 cal_cost(delta_ld, cap, pwr) 来计算负载。
                 self.stats_collector.record_realloc(self.id, elim_nume_error(curr_t - pred_t), task_list)
+        elif self.realloc_rem:
+            dt = curr_t - pred_t
+            if dt < 0:
+                raise ValueError(f"Elapsed time dt must be non-negative, got {dt}")
+            if dt == 0:
+                return False
+
+            # A switch finishing at curr_t still occupies its cores for this interval.
+            switching_nodes = list(self.realloc_rem.keys())
+            switching_set = set(switching_nodes)
+            realloc_cores = sum(self.res_map.get(n, 0) for n in switching_nodes)
+            for node in switching_nodes:
+                rem = self.realloc_rem[node]
+                step = self._r_compute_model.advance(
+                    TaskExecSpec(f"R:{node}", rem), 1, dt, TaskExecState(rem),
+                )
+                if step.finished:
+                    self.realloc_rem.pop(node)
+                else:
+                    self.realloc_rem[node] = step.state.remaining_load
+
+            if self.stats_collector and dt > 0 and realloc_cores > 0:
+                self.stats_collector.record_realloc(
+                    self.id, elim_nume_error(dt), switching_nodes, affected_cores=realloc_cores,
+                )
+
+            total_used_load = 0.0
+            for node in list(self.res_map.keys()):
+                if node in switching_set:
+                    continue
+                io_t = self.G_ptr.nodes[node].get('exp_io_t', 0.0)
+                step = self.compute_model.advance(
+                    TaskExecSpec(node, self.running[node], io_t), self.res_map[node],
+                    dt, TaskExecState(self.running[node], io_t),
+                )
+                delta_load = step.consumed_load
+                total_used_load += delta_load
+                if self.stats_collector:
+                    self.stats_collector.record_compute_progress(node, elim_nume_error(dt), delta_load)
+
+                if step.finished:
+                    if time_gt(curr_t, self.G_ptr.ddl_map[node]):
+                        print_if_verbose(f"\t[{self.id}] {node} is timeout at {curr_t}")
+                    if self.stats_collector:
+                        self.stats_collector.record_task_finish(self.G_ptr, node, curr_t)
+                    self.G_ptr.mark_finish(node)
+                    new_complete_flag |= True
+                    self.running.pop(node)
+                    self.res_map.pop(node)
+                    print_if_verbose(f"\t[{self.id}] Task {node} finishes at {curr_t}")
+                else:
+                    self.running[node] = step.state.remaining_load
+
+            if self.stats_collector and curr_t > pred_t:
+                total_capacity = self.compute_model.capacity(self.cap, dt)
+                realloc_capacity = self.compute_model.capacity(realloc_cores, dt)
+                idle_load = max(0.0, total_capacity - total_used_load - realloc_capacity)
+                self.stats_collector.record_idle_capacity(idle_load, self.sys_state)
         else:
             # 先处理所有任务，累积实际使用的负载
             total_used_load = 0.0
@@ -725,12 +835,47 @@ class Acc_p(BaseProcessor):
             - "system task" that stalls the accelerator
             - "user task" that can be executed by the accelerator
         """ 
-        # artificial setting for testing not for modeling
-        if REALLOC_DISABLED:
-            realloc = False
-        else:
-            realloc = self.trigger_cond(new_comp, new_ready_list, curr_t)
+        mode = self.effective_realloc_mode()
+        if mode == "subset" and self.sys_state == "R":
+            raise RuntimeError("Cannot switch to subset mode while a partition switch is active")
+        if mode != "subset" and self.realloc_rem:
+            raise RuntimeError("Cannot leave subset mode while subset switches are active")
 
+        if mode == "subset":
+            realloc = self.trigger_cond(new_comp, new_ready_list, curr_t)
+            if not realloc:
+                return self.predict_next(curr_t)
+
+            prev_res_map = dict(self.res_map)
+            _t0 = time.perf_counter()
+            alloc_map_curr = {n: c for n, c in self.alloc_fn(curr_t, realloc).items() if c > 0}
+            if alloc_map_curr == prev_res_map:
+                return self.predict_next(curr_t)
+
+            for node in list(self.realloc_rem):
+                if node not in alloc_map_curr:
+                    self.realloc_rem.pop(node)
+            changed_nodes = [
+                n for n, cores in alloc_map_curr.items()
+                if prev_res_map.get(n) != cores
+            ]
+            if changed_nodes:
+                affected_cores = sum(alloc_map_curr[n] for n in changed_nodes)
+                subset_swt_lat = self._subset_swt_lat(affected_cores)
+                if subset_swt_lat > 0:
+                    for node in changed_nodes:
+                        self.realloc_rem[node] = cal_load(subset_swt_lat, 1)
+                if self.stats_collector:
+                    _elapsed = time.perf_counter() - _t0
+                    self.stats_collector.record_sched_overhead(self.id, _elapsed, subset_swt_lat)
+                    self.stats_collector.record_realloc_num(self.id, changed_nodes)
+
+            self.res_map.clear()
+            self.res_map.update(alloc_map_curr)
+            self.update_queue(alloc_map_curr)
+            return self.predict_next(curr_t)
+
+        realloc = False if mode == "off" else self.trigger_cond(new_comp, new_ready_list, curr_t)
         if realloc:
             _t0 = time.perf_counter()
         alloc_map_curr = self.alloc_fn(curr_t, realloc)
@@ -773,6 +918,21 @@ class Acc_p(BaseProcessor):
             duation_acc_p = self._r_compute_model.predict_duration(
                 TaskExecSpec("R", self.running["R"]), 1, TaskExecState(self.running["R"]),
             )
+        elif self.realloc_rem:
+            durations = [
+                self._r_compute_model.predict_duration(
+                    TaskExecSpec(f"R:{node}", rem), 1, TaskExecState(rem),
+                )
+                for node, rem in self.realloc_rem.items()
+            ]
+            for pid, cores in self.res_map.items():
+                if cores > 0 and pid not in self.realloc_rem:
+                    io_t = self.G_ptr.nodes[pid].get('exp_io_t', 0.0)
+                    durations.append(self.compute_model.predict_duration(
+                        TaskExecSpec(pid, self.running[pid], io_t), cores,
+                        TaskExecState(self.running[pid], io_t),
+                    ))
+            return min(durations) if durations else float("inf")
         else:
             # predict the next event in this queue
             actual_running = [self.compute_model.predict_duration(

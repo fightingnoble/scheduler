@@ -1,4 +1,4 @@
-from approach.approach_def import set_verbose_output, set_realloc_disabled
+from approach.approach_def import set_verbose_output, set_realloc_disabled, set_realloc_mode
 from approach.approach_sched import PartitionConfig
 from cfgs.case_names import case_name_bp
 from modeling.sim_time import set_time_unit
@@ -14,8 +14,12 @@ def main():
     set_verbose_output(args.verbose)
     
     # 设置切换开销控制（用于Case 3对照实验）
-    realloc_disabled = getattr(args, 'barrier_dis', False)
-    set_realloc_disabled(realloc_disabled)
+    if args.barrier_dis:
+        set_realloc_disabled(True)
+    elif getattr(args, 'realloc_mode', None) is not None:
+        set_realloc_mode(args.realloc_mode)
+    else:
+        set_realloc_mode(None)
 
     # Set time unit and normalization factor first, as it's needed for graph loading
     time_unit, time_norm_factor = set_time_unit(1e-6, False) 
@@ -45,6 +49,7 @@ def main():
         G=G,
         T_hp=T_hp,
         compute_model=hw_model,
+        realloc_bound=hw_model,
     )
 
     # Initialize simulation events based on the policy

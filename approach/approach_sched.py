@@ -17,7 +17,7 @@ from modeling.sim_time import (
     time_gt,
 )
 from modeling.workload_dist import cal_load
-from modeling.hardware.interfaces import TaskExecSpec, TaskExecState
+from modeling.hardware.interfaces import ReallocationBound, TaskExecSpec, TaskExecState
 from .approach_def import Acc_p, print_if_verbose
 
 
@@ -45,6 +45,20 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     Method: 
         we use running as a mask to detect the reallcation progress, and res_map to detect the free tiles.
     """
+    mode = acc_p.effective_realloc_mode()
+    if mode == "subset":
+        new_ready_filtered = list(acc_p.task_filter(curr_t, new_ready_list))
+        free_tiles = acc_p.cap - sum(acc_p.res_map.values())
+        running_filtered = list(acc_p.task_filter(curr_t, acc_p.running))
+        cond1 = (
+            free_tiles <= 0 and len(new_ready_filtered) > 0 and len(running_filtered) > 0
+            and min(acc_p.G_ptr.ddl_map[x] for x in new_ready_filtered)
+            < max(acc_p.G_ptr.ddl_map[x] for x in running_filtered)
+        )
+        has_waiting_ready = any(True for _ in acc_p.task_filter(curr_t, acc_p.ready))
+        cond2 = free_tiles > 0 and (len(new_ready_filtered) > 0 or has_waiting_ready or acc_p.starving)
+        return bool(cond1 or cond2)
+
     # cond1 = new_comp
     # cond2 = len(self.running) == 0 and len(new_ready_list) > 0
     # cond3 = len(self.running) > 0 and len(new_ready_list) > 0 \
@@ -127,7 +141,10 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
                 req_rsc_size = curr_aval_rsc
                 curr_aval_rsc = 0
                 alloc_map_curr[node] = req_rsc_size
-                acc_p.starving = True and (not realloc)
+                if acc_p.effective_realloc_mode() == "subset":
+                    acc_p.starving = True
+                else:
+                    acc_p.starving = True and (not realloc)
                 break
                 
         curr_aval_rsc -= req_rsc_size
@@ -149,6 +166,91 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     if reserv_en and curr_aval_rsc > 0 and len(alloc_map_curr):
         print_if_verbose(f"\t[{acc_p.id}] Reservation (en): {curr_aval_rsc} tiles reserved.") 
     return alloc_map_curr
+
+def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
+    """Preserve sufficient allocations, reclaim surplus, then fall back to EDF."""
+    eligible = list(acc_p.task_filter(curr_t, chain(acc_p.running, acc_p.ready)))
+    if not eligible:
+        acc_p.slack_map = {}
+        acc_p.starving = False
+        return {}
+
+    mode = acc_p.effective_realloc_mode()
+    base_swt_slack = 0.0 if not realloc or mode == "off" else acc_p._r_compute_model.predict_duration(
+        TaskExecSpec("R", acc_p.swt_lat), 1, TaskExecState(acc_p.swt_lat),
+    )
+
+    def demand(node, slack):
+        task_load = acc_p.running.get(node, 0) + acc_p.ready.get(node, 0)
+        exp_io_t = acc_p.G_ptr.nodes[node].get('exp_io_t', 0.0)
+        if slack <= 0:
+            return acc_p.cap
+        req = acc_p.compute_model.estimate_cores(TaskExecSpec(node, task_load, exp_io_t), slack)
+        if req is None:
+            return acc_p.cap
+        return max(1, req) if task_load > 0 else 0
+
+    deadlines = acc_p.G_ptr.ddl_map
+    slack_with_swt = {n: calculate_slack_time(deadlines[n], curr_t, base_swt_slack) for n in eligible}
+    req_with_swt = {n: demand(n, slack_with_swt[n]) for n in eligible}
+    if mode == "subset":
+        slack_no_swt = {n: calculate_slack_time(deadlines[n], curr_t, 0.0) for n in eligible}
+        req_no_swt = {n: demand(n, slack_no_swt[n]) for n in eligible}
+        acc_p.slack_map = {
+            n: slack_no_swt[n] if acc_p.res_map.get(n, 0) > 0 else slack_with_swt[n] for n in eligible
+        }
+        keep_min = req_no_swt
+    else:
+        acc_p.slack_map = slack_with_swt
+        keep_min = req_with_swt
+    acc_p.starving = False
+
+    alloc_map = {}
+    for n in eligible:
+        cores = acc_p.res_map.get(n, 0)
+        if cores > 0:
+            alloc_map[n] = cores if cores >= keep_min[n] else req_with_swt[n]
+
+    edf = sorted(eligible, key=deadlines.__getitem__)
+    ready_eligible = [n for n in edf if n not in alloc_map]
+    shortage = sum(alloc_map.values()) + sum(req_with_swt[n] for n in ready_eligible) - acc_p.cap
+    if shortage > 0:
+        # Any shrink incurs a switch, so even unchanged tasks need the post-switch minimum.
+        for n in sorted(alloc_map, key=deadlines.__getitem__, reverse=True):
+            reclaim = min(shortage, max(0, alloc_map[n] - req_with_swt[n]))
+            alloc_map[n] -= reclaim
+            shortage -= reclaim
+            if shortage <= 0:
+                break
+
+    if shortage <= 0:
+        for n in ready_eligible:
+            alloc_map[n] = req_with_swt[n]
+        return {n: c for n, c in alloc_map.items() if c > 0}
+
+    # Even minimum allocations cannot coexist. Admit in EDF order.
+    new_alloc = {}
+    remaining = acc_p.cap
+    for n in edf:
+        if remaining <= 0:
+            acc_p.starving = True
+            break
+        prev_cores = acc_p.res_map.get(n, 0)
+        if mode == "subset" and prev_cores > 0 and prev_cores >= req_no_swt[n]:
+            need = prev_cores
+        else:
+            need = req_with_swt[n]
+        if need <= 0:
+            continue
+        if need <= remaining:
+            new_alloc[n] = need
+            remaining -= need
+        else:
+            new_alloc[n] = remaining
+            remaining = 0
+            acc_p.starving = True
+    return {n: c for n, c in new_alloc.items() if c > 0}
+
 
 # Cyclic specific alloc_fn and trigger_cond
 def no_trigger(acc_p, new_comp, new_ready_list, curr_t=None, static_schedule_map=None):
@@ -251,7 +353,8 @@ class PartitionConfig:
     def __init__(
         self, num_partitions, cap_list, base_pwr_list, 
         G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None,
-        compute_model=None
+        compute_model=None, realloc_mode: str | None = None,
+        realloc_bound: ReallocationBound | None = None,
         ):
         self.num_parts = num_partitions
         self.cap_list = cap_list
@@ -262,6 +365,8 @@ class PartitionConfig:
         self.swt_lat_list = swt_lat_list or [None]*num_partitions
         self.T_hp = T_hp
         self.compute_model = compute_model
+        self.realloc_mode = realloc_mode
+        self.realloc_bound = realloc_bound
 
 
 def acc_p_factory(
@@ -274,7 +379,7 @@ def acc_p_factory(
     Define scheduler: 
     To define a scheduler, we need first to follow the basic interface of BaseProcessor.
     Then, for specific scheduler, we should define the internal state and static parameters/tables need by the scheduling. 
-    policy: pglb, glb, cyc, reserv
+    policy: pglb, glb, sglb, cyc, cyc-S, reserv
     cfg: PartitionConfig对象，包含所有分区的参数
     kwargs: 其他策略相关参数
     返回: acc_p实例列表
@@ -288,7 +393,11 @@ def acc_p_factory(
         assert cfg.mapped_node_list[i] is not None, "mapped_node_list is not None"
         
         # create acc_p instance
-        acc_p = Acc_p(f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i], stats_collector, compute_model=cfg.compute_model)
+        acc_p = Acc_p(
+            f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i],
+            stats_collector, compute_model=cfg.compute_model,
+            realloc_mode=cfg.realloc_mode, realloc_bound=cfg.realloc_bound,
+        )
 
         # policy binding
         if policy in ["pglb", "glb"]:
@@ -296,6 +405,11 @@ def acc_p_factory(
                 warn("pglb policy is not supported for single partition, use glb instead")
                 policy = "glb"
             acc_p.alloc_fn = types.MethodType(functools.partial(alloc_fn_pglb, reserv_en=False), acc_p)
+            acc_p.task_filter = types.MethodType(functools.partial(task_filter, reserv_en=False), acc_p)
+            acc_p.trigger_cond = types.MethodType(trigger_cond_dyn, acc_p)
+        elif policy == "sglb":
+            acc_p._default_realloc_mode = "subset"
+            acc_p.alloc_fn = types.MethodType(alloc_fn_sglb, acc_p)
             acc_p.task_filter = types.MethodType(functools.partial(task_filter, reserv_en=False), acc_p)
             acc_p.trigger_cond = types.MethodType(trigger_cond_dyn, acc_p)
         elif policy in ["cyc", "cyc-S"]:
