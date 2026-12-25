@@ -46,7 +46,7 @@ conda activate gurobi
 
 python -m pytest -q
 python -m pytest -q tests/test_binpack_pipeline_contract.py
-python -m pytest -q tests/test_exec_backend_interface.py tests/test_hw_adapters.py tests/test_placement_and_comm_v2.py tests/test_repack_bugs.py tests/test_legacy_bug_b_fix.py tests/test_hw_boundary_guard.py tests/test_legacy_pickle_compat.py tests/test_hardware_selector.py
+python -m pytest -q tests/test_exec_backend_interface.py tests/test_hw_adapters.py tests/test_placement_and_comm_v2.py tests/test_repack_bugs.py tests/test_legacy_bug_b_fix.py tests/test_hw_boundary_guard.py tests/test_legacy_pickle_compat.py tests/test_hardware_selector.py tests/test_subset_realloc_policy.py tests/test_approach_decoupling.py
 python main_approach.py --help
 python -m scripts.motiv_exp_runner --case 1 --dry_run
 python -m scripts.abla_exp_runner --case 1 --dry_run

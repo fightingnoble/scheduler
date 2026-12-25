@@ -78,7 +78,13 @@ class CollectorProtocol(Protocol):
 
 @dataclass(frozen=True)
 class PolicyDecision:
-    """Read-only allocation decision returned by scheduling policy functions."""
+    """Immutable decision returned by read-only scheduling policy functions.
+
+    Policies must NOT mutate processor fields directly. Instead they return
+    the proposed ``alloc_map`` together with next-state metadata (``slack_map``,
+    ``starving``) in this struct; ``Acc_p.sched()`` is the sole commit point
+    via ``_apply_alloc_result()``.
+    """
 
     alloc_map: Dict[str, int]
     slack_map: Dict[str, float] | None = None
@@ -871,10 +877,16 @@ class Acc_p(BaseProcessor):
         return new_ready_list
 
     def _enter_partition_switch(self) -> None:
+        """Commit entry into partition-wide switch state ``"R"`` (processor-owned)."""
         self.sys_state = "R"
         self.running["R"] = cal_load(self.swt_lat, 1)
 
     def _apply_alloc_result(self, result: PolicyDecision | Dict[str, int]) -> Dict[str, int]:
+        """Commit next-state metadata from a ``PolicyDecision`` onto ``self``.
+
+        Accepts a plain ``dict`` as well for backward compatibility with
+        ``alloc_fn_cyclic`` and unit-test monkeypatches.
+        """
         if isinstance(result, PolicyDecision):
             if result.slack_map is not None:
                 self.slack_map = result.slack_map

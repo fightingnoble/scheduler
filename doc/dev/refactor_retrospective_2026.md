@@ -35,10 +35,12 @@
 | Bug B 修复与 AST 边界守卫（`52a1d4b`） | 独立修复旧动态路径 `seconds-as-bytes`；新增 `scripts/repo_check.py hw-boundary` 及测试，阻止绕过接口直引硬件公式或常量。 |
 | 历史 `.pkl` 兼容与 7 用例原版对拍（`872633b`） | `utils.py:load_pickle()` 增加旧模块路径重映射；`approach_sim.py` `case1`–`case7` 与原版 `d5bfda5` 逐行对拍全通过（`case1` 仅 `10`/`10.0` 格式差异，`case2`–`case7` 共 25,498 行 `exact_diff=0`）。 |
 | 硬件目录分层与可组合选择器（`f56915e`） | 根目录仅保留 `interfaces.py` 与 `selector.py`，原子后端分入 `compute/`、`comm/`、`reallocation/`、`placement/`，一体化仿真器入 `simulators/`，旧状态容器入 `legacy/`；支持 `register_simulator` / `compose_backend` 局部覆写；收紧 `hw-boundary` 与 `load_pickle` 兼容；新增 `test_hardware_selector.py` 并重跑 7 用例原版对拍全过。 |
+| `sglb` 局部子集重分配与三档开关（`70e8396`） | 新增 `sglb` 策略与 `off`/`partition`/`subset` 三档切换开关、`--realloc_mode`、`affected_cores` 计费与 27 个确定性用例；全量 93 passed、E2E 与原版 7 用例零漂移。 |
+| `approach/` 四项最小化解耦（`ecb47f4`） | 抽离 `HyperperiodDriver` + `step_event_loop`、统一 `BaseProcessor.sched`、定义只写 `CollectorProtocol`、`trigger_cond_dyn`/`alloc_fn_pglb`/`alloc_fn_sglb` 改为只读并返回 `PolicyDecision`、补齐 `hw_backend` 钩子透传；全量 100 passed、RL-Sim 10/10 交叉核验与原版 7 用例全过。 |
 
 量化前后对比：
 
-| 指标 | 剥离前（`2325ebc`） | 当前（`f56915e`） | 变化 |
+| 指标 | 剥离前（`2325ebc`） | 当前（`ecb47f4`） | 变化 |
 | --- | --- | --- | --- |
 | 元治理文件 | ~3.65 MB / 110 个 | 0 | 全部移除 |
 | 活跃 `.py` 文件数 | 77（块 1 前） | 88 | -2（含 v2 协议/适配器/中性建模拆分） |
@@ -46,7 +48,7 @@
 | 双向依赖 / 循环 SCC | 6 / 3 | 0 / 0 | 全部归零 |
 | `approach/` ↔ `offline/` 跨层依赖 | — | 0 / 0 | 完全隔离 |
 | `hw-boundary` AST 违例 | — | 0 | 守卫生效 |
-| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `66 passed, 9 warnings` | 全绿 |
+| 活跃 `pytest` | `316 passed, 1 xfailed`（含 294 个死碎片/工具测试） | `100 passed, 9 warnings` | 全绿 |
 
 关键回退锚点：`archive/test_pipeline-20260612`（`d5bfda5`）、`checkpoint/before-simplify-20261220`（`2325ebc`）、`backup/hw-backend-wire-20261221`（`cb50607`）。
 

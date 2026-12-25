@@ -71,6 +71,12 @@ class PartitionConfig:
 | `mapped_node_list` | List[List[str]] | ✅ | 每个分区负责的任务名列表 |
 | `swt_lat_list` | List[float] | ✅ | 每个分区的切换开销 |
 | `T_hp` | float | cyc | 超周期长度 |
+| `compute_model` | `ComputeModel` | 可选 | 计算硬件模型（可从 `hw_backend` 自动提取） |
+| `comm_model` | `CommModel` | 可选 | 通信硬件模型（可从 `hw_backend` 自动提取） |
+| `realloc_bound` | `ReallocationBound` | 可选 | 切换上界模型，供 `subset` 模式按受影响核数缩放 |
+| `placement_hook` | `PlacementMemoryHook` | 可选 | 物理映射与片上存储钩子（透传至 `Acc_p`） |
+| `realloc_mode` | `str \| None` | 可选 | 三档切换开销覆盖：`off` / `partition` / `subset` |
+| `hw_backend` | `Any` | 可选 | 一体化后端对象，经 `extract_backend_facets()` 补齐未显式指定的钩子 |
 
 **从 bin_list 构造**:
 
@@ -176,6 +182,17 @@ confirm_next_event() → 消费事件
 | **glb** | step0-1 | 动态触发 | 最小需求 (reserv_en=False) | ❌ | ❌ |
 | **pglb** | step0-1-2 | 动态触发 | 最小需求 (reserv_en=False) | ❌ | ❌ |
 | **reserv** | step0-1-2+repack | 动态触发 | 最小需求 (reserv_en=True) | ❌ | ✅ |
+| **sglb** | step0-1 | 动态触发（`subset` 分支按真实 DDL 比较） | 局部子集保留/回收/EDF（默认 `realloc_mode="subset"`） | ❌ | ❌ |
+
+#### 三档切换开销开关（`realloc_mode`）
+
+- 可选值：`off`（不阻塞不计费）、`partition`（整分区阻塞，旧策略默认）、`subset`（仅阻塞核数变化任务，未变任务继续计算，`sglb` 默认）。
+- 生效优先级：`Acc_p.realloc_mode` → 全局 `REALLOC_DISABLED`（`--barrier_dis`）→ 全局 `_REALLOC_MODE_OVERRIDE`（`--realloc_mode`）→ 策略默认值；活跃切换期间禁止跨模式切换。
+
+#### 只读策略契约与 `PolicyDecision`
+
+- `trigger_cond_dyn()` 为**只读判定函数**，仅返回 `bool`，不得写穿 `acc_p.sys_state` 或 `acc_p.running`；进入 `"R"` 态统一收回 `Acc_p._enter_partition_switch()`。
+- `alloc_fn_pglb()` 与 `alloc_fn_sglb()` 为**只读决策函数**，不得直接写穿 `acc_p.slack_map` / `acc_p.starving`；下一状态统一封装为不可变结构体 `PolicyDecision(alloc_map, slack_map, starving)` 返回，由 `Acc_p.sched()` 经 `_apply_alloc_result()` 唯一落账（同时兼容 `alloc_fn_cyclic` 等直接返回 `dict` 的旧实现）。
 
 ### 3.2 策略绑定逻辑
 
@@ -334,12 +351,18 @@ run_simulation(processors, event_t, G, num_hp, T_hp)
             └── curr_t = min(curr_t + duration, next_event_time)
 ```
 
+### 4.1.1 核心循环与外围驱动解耦（`ecb47f4`）
+
+- `HyperperiodDriver`：封装超周期边界检测、`record_miss`、`forward_hyperperiod`、`G.duplicate_for_hyperperiod`、节点映射更新与周期事件注入（支持外部注入子类与 `stats_collector=None`）。
+- `step_event_loop()`：纯核心单步 `update_run → update_ready → sched → 时钟推进`；所有处理器统一实现 `BaseProcessor.sched(curr_t, new_comp=False, new_ready_list=None, **kwargs)`，循环内不再做 `isinstance(proc, Acc_p)` 硬分支。
+- `CollectorProtocol`：12 个只写方法的轻量 `@runtime_checkable` 协议，`BaseProcessor`/`Acc_p`/`acc_p_factory` 不再强绑定重型 `StatisticsCollector` 具体类。
+
 ### 4.2 处理器类型
 
 | 类型 | 职责 | 调度策略 |
 |------|------|----------|
 | `Sen_p` | 传感器处理器 | FCFS |
-| `Acc_p` | 加速器处理器 | cyc/glb/pglb/reserv |
+| `Acc_p` | 加速器处理器 | cyc/cyc-S/glb/pglb/sglb/reserv |
 
 ### 4.3 事件驱动的详细流程
 

@@ -25,8 +25,12 @@ from modeling.hardware.selector import extract_backend_facets
 from .approach_def import Acc_p, CollectorProtocol, PolicyDecision, print_if_verbose
 
 
-def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
-    """_summary_
+def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t) -> bool:
+    """Read-only trigger predicate: never mutates ``acc_p`` state.
+
+    Returns only whether reallocation should trigger (``bool``). It does NOT
+    modify ``acc_p.sys_state`` or ``acc_p.running``; entering switch state
+    ``"R"`` and inserting the ``"R"`` system task are owned by ``Acc_p.sched()``.
     The reallocation is triggered if and only if some tasks need more resources, and we can also find free tiles.
     Need more:
         - A. new ready tasks arrives
@@ -103,10 +107,13 @@ def task_filter(acc_p, curr_t, iter_tasks, reserv_en=False, op_miss_en=False):
 
 def alloc_fn_pglb(acc_p, curr_t, realloc=True, 
                   # static parameters, which will be removed by lambda or functools.partial
-                  reserv_en=False):
-    """
-    Allocation function for reservation-aware scheduler.
-    Only allocates minimum required resources, respects EST.
+                  reserv_en=False) -> PolicyDecision:
+    """Read-only allocation decision function for glb / pglb / reserv.
+
+    Does NOT mutate ``acc_p`` (``slack_map``, ``starving``, ``res_map``, etc.).
+    The proposed allocation and next-state metadata are returned in a
+    ``PolicyDecision`` struct and committed by ``Acc_p.sched()`` via
+    ``_apply_alloc_result()``.
     """
 
     # calculate slack 
@@ -163,8 +170,14 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
         print_if_verbose(f"\t[{acc_p.id}] Reservation (en): {curr_aval_rsc} tiles reserved.") 
     return PolicyDecision(alloc_map=alloc_map_curr, slack_map=slack_map, starving=starving)
 
-def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
-    """Preserve sufficient allocations, reclaim surplus, then fall back to EDF."""
+def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True) -> PolicyDecision:
+    """Read-only allocation decision function for subset-reallocation ``sglb``.
+
+    Preserves sufficient allocations, reclaims surplus, then falls back to EDF.
+    Does NOT mutate ``acc_p`` (``slack_map``, ``starving``, ``res_map``, etc.);
+    the proposed allocation and next-state metadata are returned in a
+    ``PolicyDecision`` struct and committed by ``Acc_p.sched()``.
+    """
     eligible = list(acc_p.task_filter(curr_t, chain(acc_p.running, acc_p.ready)))
     if not eligible:
         return PolicyDecision(alloc_map={}, slack_map={}, starving=False)
