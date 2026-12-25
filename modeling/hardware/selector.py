@@ -53,6 +53,7 @@ __all__ = [
     "create_placement_hook",
     "create_reallocation_bound",
     "create_simulator",
+    "extract_backend_facets",
     "register_simulator",
 ]
 
@@ -218,7 +219,7 @@ def create_simulator(name: str = "ideal", **kwargs: Any) -> Any:
     return SIMULATOR_REGISTRY[name](**kwargs)
 
 
-def _extract_simulator_facets(
+def extract_backend_facets(
     sim: Any,
 ) -> Tuple[ComputeModel | None, CommModel | None, ReallocationBound | None, PlacementMemoryHook | None]:
     """Extract per-category facets from either an aggregator or a multi-protocol object."""
@@ -267,6 +268,9 @@ def _build_hw_simulator(**kwargs: Any) -> CompositeHardwareBackend:
     )
 
 
+_extract_simulator_facets = extract_backend_facets
+
+
 register_simulator("ideal", _build_ideal_simulator)
 register_simulator("hw", _build_hw_simulator)
 
@@ -285,7 +289,7 @@ def compose_backend(
     base_compute = base_comm = base_realloc = base_place = None
     if simulator is not None:
         sim_obj = create_simulator(simulator, **kwargs) if isinstance(simulator, str) else simulator
-        base_compute, base_comm, base_realloc, base_place = _extract_simulator_facets(sim_obj)
+        base_compute, base_comm, base_realloc, base_place = extract_backend_facets(sim_obj)
 
     final_compute = (
         create_compute_model(compute, **kwargs)
@@ -329,6 +333,16 @@ def create_execution_backend(
     **kwargs: Any,
 ) -> Any:
     """Unified factory supporting presets ('ideal'|'hw'), simulators, and per-category overrides."""
+    if compute is None:
+        compute = kwargs.pop("compute_model", None) or kwargs.pop("compute_backend", None)
+    if comm is None:
+        comm = kwargs.pop("comm_model", None) or kwargs.pop("comm_backend", None)
+    if realloc is None:
+        realloc = kwargs.pop("realloc_bound", None)
+    if placement is None:
+        placement = kwargs.pop("placement_hook", None)
+    if memory is None and (simulator is not None or mode != "hw") and kwargs.get("memory_mode") not in (None, "none"):
+        memory = kwargs.get("memory_mode")
     has_override = any(x is not None for x in (compute, comm, realloc, placement, memory))
     if simulator is not None or has_override:
         base_sim = simulator if simulator is not None else mode

@@ -3,14 +3,22 @@ import networkx as nx
 from itertools import chain
 from queue import Queue
 from collections import OrderedDict
-from typing import Any, Callable, Set, List
+from dataclasses import dataclass
+from typing import Any, Callable, Dict, Iterable, List, Protocol, Set, Tuple, runtime_checkable
 from cfgs.hardware import elim_nume_error
 
 import numpy as np
 import time
 from modeling.sim_time import time_eq, time_gt, time_gtq, time_lt, time_add
 from modeling.workload_dist import Variation, cal_load, dist_from_dict
-from modeling.hardware.interfaces import ComputeModel, ReallocationBound, TaskExecSpec, TaskExecState
+from modeling.hardware.interfaces import (
+    CommModel,
+    ComputeModel,
+    PlacementMemoryHook,
+    ReallocationBound,
+    TaskExecSpec,
+    TaskExecState,
+)
 from modeling.hardware.selector import create_compute_model
 import re
 
@@ -39,6 +47,42 @@ def get_realloc_mode() -> str:
     if REALLOC_DISABLED:
         return "off"
     return _REALLOC_MODE_OVERRIDE if _REALLOC_MODE_OVERRIDE is not None else "partition"
+
+def get_realloc_mode_override() -> str | None:
+    """Return the explicit global reallocation mode override, or None."""
+    if REALLOC_DISABLED:
+        return "off"
+    return _REALLOC_MODE_OVERRIDE
+
+
+@runtime_checkable
+class CollectorProtocol(Protocol):
+    """Write-only accounting sink consumed by processors and the event loop."""
+
+    def init_partition_stats(self, partition_id: str, cap: int, base_pwr: float) -> Any: ...
+    def record_task_start(self, process_id: str, start_time: float) -> Any: ...
+    def record_task_finish(self, G: Any, process_id: str, finish_t: float) -> Any: ...
+    def record_e2e_finish(self, G: Any, sink_name: str, finish_t: float) -> Any: ...
+    def record_realloc(
+        self, partition_id: str, delta_ld: float, task_list: List[str],
+        affected_cores: int | None = None,
+    ) -> Any: ...
+    def record_realloc_num(self, partition_id: str, task_list: List[str]) -> Any: ...
+    def record_sched_overhead(self, partition_id: str, elapsed_s: float, swt_lat_s: float) -> Any: ...
+    def record_compute_progress(self, task_name: str, delta_compute_t: float, delta_load: float = None) -> Any: ...
+    def record_period_load_arrival(self, load: float) -> Any: ...
+    def record_idle_capacity(self, idle_ld: float, sys_state: str) -> Any: ...
+    def record_miss(self, timeout_iter: Iterable[Tuple[str, float]]) -> Any: ...
+    def forward_hyperperiod(self, T_hp: float = 1.0) -> Any: ...
+
+
+@dataclass(frozen=True)
+class PolicyDecision:
+    """Read-only allocation decision returned by scheduling policy functions."""
+
+    alloc_map: Dict[str, int]
+    slack_map: Dict[str, float] | None = None
+    starving: bool | None = None
 
 def set_realloc_disabled(realloc_disabled: bool):
     global REALLOC_DISABLED, _REALLOC_MODE_OVERRIDE
@@ -323,7 +367,7 @@ class GlobalEvent_t:
 
 class BaseProcessor:
     def __init__(self, id, cap, base_pwr, G:MyGraph, mapped_node:Set=None, 
-        stats_collector:Any=None, compute_model:ComputeModel=None
+        stats_collector:CollectorProtocol | None=None, compute_model:ComputeModel=None
     ):
         # 统一的基础属性
         self.id = id
@@ -345,7 +389,7 @@ class BaseProcessor:
         if stats_collector:
             # init partition stats
             stats_collector.init_partition_stats(f"{id}", cap, base_pwr)
-        self.stats_collector:Any = stats_collector
+        self.stats_collector:CollectorProtocol | None = stats_collector
 
     def update_static_schedule_for_hyperperiod(self, hp_idx: int, T_hp: float):
         """
@@ -418,7 +462,7 @@ class BaseProcessor:
         # 统一接口，子类实现具体逻辑
         raise NotImplementedError
     
-    def sched(self, curr_t, **kwargs) -> float:
+    def sched(self, curr_t, new_comp=False, new_ready_list=None, **kwargs) -> float:
         # 统一接口，子类实现具体逻辑
         raise NotImplementedError
     
@@ -535,7 +579,7 @@ class Sen_p(BaseProcessor):
                 self.mapped_node.remove(node)
         return [] # No new ready tasks in Sen_p
 
-    def sched(self, curr_t, **kwargs) -> float:
+    def sched(self, curr_t, new_comp=False, new_ready_list=None, **kwargs) -> float:
         """
         FCFS policy: serves new tasks until the last task is finished.
         Predicts the next event in this queue.
@@ -561,6 +605,8 @@ class Acc_p(BaseProcessor):
         self, id, cap, base_pwr, G:MyGraph, mapped_node:Set, stats_collector=None,
         compute_model: ComputeModel = None, realloc_mode: str | None = None,
         realloc_bound: ReallocationBound | None = None,
+        comm_model: CommModel | None = None,
+        placement_hook: PlacementMemoryHook | None = None,
     ):
         if realloc_mode is not None and realloc_mode not in REALLOC_MODES:
             raise ValueError(f"Invalid reallocation mode: {realloc_mode!r}")
@@ -568,6 +614,8 @@ class Acc_p(BaseProcessor):
         self.realloc_mode = realloc_mode
         self._default_realloc_mode = "partition"
         self.realloc_bound = realloc_bound
+        self.comm_model = comm_model
+        self.placement_hook = placement_hook
         self.realloc_rem: dict[str, float] = {}
 
         # all keys in res_map should be in running
@@ -822,7 +870,20 @@ class Acc_p(BaseProcessor):
                 self.G_ptr.mark_ready(node)
         return new_ready_list
 
-    def sched(self, curr_t, new_comp, new_ready_list, **kwargs) -> float:
+    def _enter_partition_switch(self) -> None:
+        self.sys_state = "R"
+        self.running["R"] = cal_load(self.swt_lat, 1)
+
+    def _apply_alloc_result(self, result: PolicyDecision | Dict[str, int]) -> Dict[str, int]:
+        if isinstance(result, PolicyDecision):
+            if result.slack_map is not None:
+                self.slack_map = result.slack_map
+            if result.starving is not None:
+                self.starving = result.starving
+            return result.alloc_map
+        return result
+
+    def sched(self, curr_t, new_comp=False, new_ready_list=None, **kwargs) -> float:
         """
         Allocation progress: 
             Check the event type: 
@@ -835,6 +896,8 @@ class Acc_p(BaseProcessor):
             - "system task" that stalls the accelerator
             - "user task" that can be executed by the accelerator
         """ 
+        if new_ready_list is None:
+            new_ready_list = []
         mode = self.effective_realloc_mode()
         if mode == "subset" and self.sys_state == "R":
             raise RuntimeError("Cannot switch to subset mode while a partition switch is active")
@@ -848,7 +911,8 @@ class Acc_p(BaseProcessor):
 
             prev_res_map = dict(self.res_map)
             _t0 = time.perf_counter()
-            alloc_map_curr = {n: c for n, c in self.alloc_fn(curr_t, realloc).items() if c > 0}
+            raw_alloc = self._apply_alloc_result(self.alloc_fn(curr_t, realloc))
+            alloc_map_curr = {n: c for n, c in raw_alloc.items() if c > 0}
             if alloc_map_curr == prev_res_map:
                 return self.predict_next(curr_t)
 
@@ -877,8 +941,9 @@ class Acc_p(BaseProcessor):
 
         realloc = False if mode == "off" else self.trigger_cond(new_comp, new_ready_list, curr_t)
         if realloc:
+            self._enter_partition_switch()
             _t0 = time.perf_counter()
-        alloc_map_curr = self.alloc_fn(curr_t, realloc)
+        alloc_map_curr = self._apply_alloc_result(self.alloc_fn(curr_t, realloc))
         # info collector, schedule-unrelated
         # 记录任务开始统计（当任务进入ready队列时）
         if self.stats_collector and realloc:

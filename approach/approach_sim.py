@@ -1,10 +1,7 @@
 from __future__ import annotations
-import typing 
-if typing.TYPE_CHECKING:
-    from .approach_collector import StatisticsCollector
-from typing import List
+from typing import List, Tuple
 from itertools import chain
-from .approach_def import Acc_p, BaseProcessor, Sen_p, MyGraph, GlobalEvent_t, set_verbose_output, print_if_verbose, set_drop_disabled
+from .approach_def import BaseProcessor, CollectorProtocol, MyGraph, GlobalEvent_t, set_verbose_output, print_if_verbose, set_drop_disabled
 from .approach_sched import PartitionConfig
 from cfgs.hardware import elim_nume_error
 from modeling.sim_time import set_time_unit, time_eq, time_gt, time_gtq, time_lt, time_add, time_sub
@@ -38,110 +35,118 @@ def print_progress(curr_t, pred_t, processors):
 
 
 
-def run_simulation(processors:List[BaseProcessor], event_t:GlobalEvent_t, G:MyGraph, num_hp=1, T_hp=float('inf'), verbose=False, var_en=False):
+class HyperperiodDriver:
+    """Outer periodic workload injector and hyperperiod boundary handler."""
+
+    def __init__(
+        self,
+        processors: List[BaseProcessor],
+        event_t: GlobalEvent_t,
+        G: MyGraph,
+        num_hp: int = 1,
+        T_hp: float = float('inf'),
+        var_en: bool = False,
+        stats_collector: CollectorProtocol | None = None,
+    ) -> None:
+        self.processors = processors
+        self.event_t = event_t
+        self.G = G
+        self.num_hp = num_hp
+        self.T_hp = T_hp
+        self.var_en = var_en
+        self.curr_hp = -2
+        self.sim_hp = num_hp + 1
+        self.sim_end_t = elim_nume_error(self.sim_hp * T_hp)
+        self.stats_collector: CollectorProtocol | None = (
+            stats_collector if stats_collector is not None else processors[0].stats_collector
+        )
+
+    def has_work(self, curr_t: float) -> bool:
+        return bool(self.G.nodes() or self.curr_hp < self.num_hp) or time_eq(curr_t, 0)
+
+    def on_boundary(self, curr_t: float, pred_t: float) -> None:
+        next_hp_boundary = elim_nume_error((self.curr_hp + 1) * self.T_hp)
+        if not (time_gtq(curr_t, next_hp_boundary) and time_lt(pred_t, next_hp_boundary)):
+            return
+        if self.curr_hp >= 0 and self.stats_collector is not None:
+            self.stats_collector.record_miss(
+                chain.from_iterable(
+                    processor.iter_timeout(curr_t, elim_nume_error(self.curr_hp * self.T_hp))
+                    for processor in self.processors if hasattr(processor, 'iter_timeout')
+                )
+            )
+            self.stats_collector.forward_hyperperiod(self.T_hp)
+        self.curr_hp += 1
+        tgt_hp = self.curr_hp + 1
+        if tgt_hp < self.num_hp:
+            self.G.duplicate_for_hyperperiod(tgt_hp, 0, self.T_hp, self.var_en)
+            for processor in self.processors:
+                processor.update_mapped_nodes_for_hyperperiod(tgt_hp)
+            self.event_t.add_events_for_hyperperiod(tgt_hp, self.T_hp, curr_t)
+        elif tgt_hp < self.sim_hp:
+            self.event_t.add_events_for_hyperperiod(tgt_hp, self.T_hp, curr_t, type_list=["table"])
+
+
+def step_event_loop(
+    processors: List[BaseProcessor],
+    event_t: GlobalEvent_t,
+    pred_t: float,
+    curr_t: float,
+    sim_end_t: float,
+) -> Tuple[float, float, str | None]:
+    """Execute one core update_run -> update_ready -> sched -> advance cycle."""
+    print_if_verbose(f"===At the beginning of {curr_t}===")
+
+    new_comp_dict = {proc: proc.update_run(pred_t, curr_t) for proc in processors}
+    new_ready_dict = {proc: proc.update_ready(curr_t) for proc in processors}
+    duation_dict = {
+        proc: proc.sched(curr_t, new_comp_dict[proc], new_ready_dict[proc])
+        for proc in processors
+    }
+
+    print_progress(curr_t, pred_t, processors)
+
+    duation = min(duation_dict.values())
+    next_timer_event = event_t.get_next_event_time(curr_t)
+    next_curr_t = time_add(curr_t, duation)
+    next_t, new_pred_t = min(next_curr_t, next_timer_event, sim_end_t), curr_t
+    assert next_t != new_pred_t
+    if time_eq(next_t, sim_end_t):
+        return next_t, new_pred_t, None
+    if next_t == next_timer_event:
+        _, event_type = event_t.confirm_next_event(new_pred_t)
+    else:
+        event_type = "finish"
+    assert event_type in ["finish", "external", "table"]
+    return next_t, new_pred_t, event_type
+
+
+def run_simulation(
+    processors: List[BaseProcessor],
+    event_t: GlobalEvent_t,
+    G: MyGraph,
+    num_hp=1,
+    T_hp=float('inf'),
+    verbose=False,
+    var_en=False,
+    *,
+    hyperperiod_driver: HyperperiodDriver | None = None,
+):
     pred_t = -float('inf')
     curr_t = -T_hp
-    curr_hp = -2
-    sim_hp = num_hp + 1
-    stats_collector: StatisticsCollector = processors[0].stats_collector  # 假设共享
+    driver = (
+        hyperperiod_driver
+        if hyperperiod_driver is not None
+        else HyperperiodDriver(processors, event_t, G, num_hp=num_hp, T_hp=T_hp, var_en=var_en)
+    )
 
-    while (G.nodes() or curr_hp < num_hp) or time_eq(curr_t, 0):
-        next_hp_boundary = elim_nume_error((curr_hp+1) * T_hp)
-        # next_hp_boundary: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
-        # curr_t: -T_hp, 0, T_hp, 2T_hp, 3T_hp, 
-        if (time_gtq(curr_t, next_hp_boundary) and time_lt(pred_t, next_hp_boundary)):
-            if curr_hp >= 0:
-                stats_collector.record_miss(
-                    chain.from_iterable(processor.iter_timeout(curr_t, elim_nume_error((curr_hp) * T_hp))
-                        for processor in processors if hasattr(processor, 'iter_timeout'))
-                    )
-                stats_collector.forward_hyperperiod(T_hp)
-            # -2, -1, 0, 1, 2 -> -1, 0, 1, 2, 3
-            curr_hp += 1
-            # 0, 1, 2, 3, 4,
-            tgt_hp = curr_hp + 1
-            # the final hp is used for draining the unscheduled tasks
-            if tgt_hp < num_hp:
-                # a) duplicate the graph
-                G.duplicate_for_hyperperiod(tgt_hp, 0, T_hp, var_en)
-                # b) update the mapping
-                for processor in processors:
-                    processor.update_mapped_nodes_for_hyperperiod(tgt_hp)
-                # c) add the external events
-                event_t.add_events_for_hyperperiod(tgt_hp, T_hp, curr_t)
-            elif tgt_hp < sim_hp:
-                # curr_hp >= num_hp: only add the table events
-                event_t.add_events_for_hyperperiod(tgt_hp, T_hp, curr_t, type_list=["table"])
-
-        print_if_verbose(f"===At the beginning of {curr_t}===")
-        
-        # Two types of divice is considered: sen_p0 and acc_p0
-        # sen_p0: sensor processor
-        # acc_p0: accelerator     
-        # Each processor folows update -> schedule -> execute -> update cycle. 
-        
-        # During the update phase, the runtime will 
-        # 1. calculate remaining workloads and check finishing events. 
-        # process the event (1. external, 2. finish and reallocate)
-        
-        # The most important difference of the accelerator processor, compared to the sensor processor, is that 
-        # it has to go through a extra step of reallocation, before launching the different allocation map. 
-        # The reallocation is a special case of execution, which can be seen as a "system task" that reallocate the resources, 
-        # and will preempt other computational tasks until it finishes. 
-        # However, I don't know how to unify two types of tasks. 
-        
-        # A minor difference is the scheduling policy: Sensor processor follows the first-come-first-served policy (FCFS), 
-        # while accelerator follows a priority-based policy with parameterized priority defination. 
-
-        # Task dispatching: 
-        # As for our ADS scenario, we mark the periodic timer event as "external", 
-        # which informs the sensor processor to access and pre-process sensor data. 
-        # While the accelerator processor is responsible for the remaining DNN tasks, 
-        # which are triggered to schedule incomming tasks, when "finish" events occur. 
-        # Specially, "reallocate" means the completion of system reallocation, 
-        # which is also need to be unified with the the concept of "finish" event. 
-        
-        new_comp_dict = {}
-        for proc in processors:
-            new_comp = proc.update_run(pred_t, curr_t)
-            new_comp_dict[proc] = new_comp
-
-        new_ready_dict = {}
-        for proc in processors:
-            new_ready = proc.update_ready(curr_t)
-            new_ready_dict[proc] = new_ready
-
-        duation_dict = {}
-        for proc in processors:
-            # 兼容不同类型的参数
-            if isinstance(proc, Acc_p):
-                proc: Acc_p
-                duation = proc.sched(curr_t, new_comp_dict[proc], new_ready_dict[proc])
-            else:
-                proc: Sen_p
-                duation = proc.sched(curr_t)
-            duation_dict[proc] = duation
-
-        print_progress(curr_t, pred_t, processors)
-
-        # 统一事件推进
-        duation = min(duation_dict.values())
-
-        # 统一事件队列（可扩展为每个处理器独立event_t）
-        next_timer_event = event_t.get_next_event_time(curr_t)
-        
-        # status backup
-        next_curr_t = time_add(curr_t, duation)
-        curr_t, pred_t = min(next_curr_t, next_timer_event, elim_nume_error(sim_hp * T_hp)), curr_t
-        assert curr_t != pred_t
-        if time_eq(curr_t, sim_hp * T_hp):
+    while driver.has_work(curr_t):
+        driver.on_boundary(curr_t, pred_t)
+        curr_t, pred_t, event_type = step_event_loop(
+            processors, event_t, pred_t, curr_t, driver.sim_end_t
+        )
+        if event_type is None:
             break
-        if curr_t == next_timer_event:
-            _, event_type = event_t.confirm_next_event(pred_t)
-        else:
-            event_type = "finish"
-        # check the event type: finish, external
-        assert event_type in ["finish", "external", "table"]
 
     # count remaining tasks
     print(f"Remaining tasks: {len(G.nodes())}")

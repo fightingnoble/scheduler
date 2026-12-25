@@ -1,7 +1,5 @@
 from __future__ import annotations
-import typing 
-if typing.TYPE_CHECKING:
-    from .approach_collector import StatisticsCollector
+from typing import Any
 
 from collections import OrderedDict
 from utils import core_distr
@@ -16,9 +14,15 @@ from modeling.sim_time import (
     time_ltq,
     time_gt,
 )
-from modeling.workload_dist import cal_load
-from modeling.hardware.interfaces import ReallocationBound, TaskExecSpec, TaskExecState
-from .approach_def import Acc_p, print_if_verbose
+from modeling.hardware.interfaces import (
+    CommModel,
+    PlacementMemoryHook,
+    ReallocationBound,
+    TaskExecSpec,
+    TaskExecState,
+)
+from modeling.hardware.selector import extract_backend_facets
+from .approach_def import Acc_p, CollectorProtocol, PolicyDecision, print_if_verbose
 
 
 def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
@@ -77,15 +81,7 @@ def trigger_cond_dyn(acc_p, new_comp, new_ready_list, curr_t):
     # case 2: free tiles
     cond2 = (free_tiles > 0) and (len(new_ready_list) > 0 or acc_p.starving) 
     
-    cond = cond1 or cond2      
-    if cond:
-        realloc = True
-        acc_p.sys_state = "R"
-        acc_p.running["R"] = cal_load(acc_p.swt_lat, 1)
-    else:
-        realloc = False
-        # the system exits reallocation progress until the "R" is finished
-    return realloc
+    return bool(cond1 or cond2)
 
 def task_filter(acc_p, curr_t, iter_tasks, reserv_en=False, op_miss_en=False):
     """
@@ -119,10 +115,10 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     )
     iter_tasks = chain(acc_p.running, acc_p.ready)
 
-    acc_p.slack_map = {node: calculate_slack_time(acc_p.G_ptr.ddl_map[node], curr_t, realloc_slack) for node in acc_p.task_filter(curr_t, iter_tasks)}
-    score = acc_p.slack_map.copy()
+    slack_map = {node: calculate_slack_time(acc_p.G_ptr.ddl_map[node], curr_t, realloc_slack) for node in acc_p.task_filter(curr_t, iter_tasks)}
+    score = slack_map.copy()
     alloc_map_curr = {}
-    acc_p.starving = False
+    starving = False
     # calculate min_rsc requirement
     score_dict = OrderedDict(); constr_dict = OrderedDict()
     curr_aval_rsc = acc_p.cap
@@ -142,9 +138,9 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
                 curr_aval_rsc = 0
                 alloc_map_curr[node] = req_rsc_size
                 if acc_p.effective_realloc_mode() == "subset":
-                    acc_p.starving = True
+                    starving = True
                 else:
-                    acc_p.starving = True and (not realloc)
+                    starving = True and (not realloc)
                 break
                 
         curr_aval_rsc -= req_rsc_size
@@ -165,15 +161,13 @@ def alloc_fn_pglb(acc_p, curr_t, realloc=True,
     
     if reserv_en and curr_aval_rsc > 0 and len(alloc_map_curr):
         print_if_verbose(f"\t[{acc_p.id}] Reservation (en): {curr_aval_rsc} tiles reserved.") 
-    return alloc_map_curr
+    return PolicyDecision(alloc_map=alloc_map_curr, slack_map=slack_map, starving=starving)
 
 def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
     """Preserve sufficient allocations, reclaim surplus, then fall back to EDF."""
     eligible = list(acc_p.task_filter(curr_t, chain(acc_p.running, acc_p.ready)))
     if not eligible:
-        acc_p.slack_map = {}
-        acc_p.starving = False
-        return {}
+        return PolicyDecision(alloc_map={}, slack_map={}, starving=False)
 
     mode = acc_p.effective_realloc_mode()
     base_swt_slack = 0.0 if not realloc or mode == "off" else acc_p._r_compute_model.predict_duration(
@@ -196,14 +190,14 @@ def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
     if mode == "subset":
         slack_no_swt = {n: calculate_slack_time(deadlines[n], curr_t, 0.0) for n in eligible}
         req_no_swt = {n: demand(n, slack_no_swt[n]) for n in eligible}
-        acc_p.slack_map = {
+        slack_map = {
             n: slack_no_swt[n] if acc_p.res_map.get(n, 0) > 0 else slack_with_swt[n] for n in eligible
         }
         keep_min = req_no_swt
     else:
-        acc_p.slack_map = slack_with_swt
+        slack_map = slack_with_swt
         keep_min = req_with_swt
-    acc_p.starving = False
+    starving = False
 
     alloc_map = {}
     for n in eligible:
@@ -226,14 +220,18 @@ def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
     if shortage <= 0:
         for n in ready_eligible:
             alloc_map[n] = req_with_swt[n]
-        return {n: c for n, c in alloc_map.items() if c > 0}
+        return PolicyDecision(
+            alloc_map={n: c for n, c in alloc_map.items() if c > 0},
+            slack_map=slack_map,
+            starving=starving,
+        )
 
     # Even minimum allocations cannot coexist. Admit in EDF order.
     new_alloc = {}
     remaining = acc_p.cap
     for n in edf:
         if remaining <= 0:
-            acc_p.starving = True
+            starving = True
             break
         prev_cores = acc_p.res_map.get(n, 0)
         if mode == "subset" and prev_cores > 0 and prev_cores >= req_no_swt[n]:
@@ -248,8 +246,12 @@ def alloc_fn_sglb(acc_p: Acc_p, curr_t: float, realloc: bool = True):
         else:
             new_alloc[n] = remaining
             remaining = 0
-            acc_p.starving = True
-    return {n: c for n, c in new_alloc.items() if c > 0}
+            starving = True
+    return PolicyDecision(
+        alloc_map={n: c for n, c in new_alloc.items() if c > 0},
+        slack_map=slack_map,
+        starving=starving,
+    )
 
 
 # Cyclic specific alloc_fn and trigger_cond
@@ -355,7 +357,16 @@ class PartitionConfig:
         G, TSmap_list=None, mapped_node_list=None, swt_lat_list=None, T_hp=None,
         compute_model=None, realloc_mode: str | None = None,
         realloc_bound: ReallocationBound | None = None,
+        comm_model: CommModel | None = None,
+        placement_hook: PlacementMemoryHook | None = None,
+        hw_backend: Any | None = None,
         ):
+        if hw_backend is not None:
+            b_compute, b_comm, b_realloc, b_place = extract_backend_facets(hw_backend)
+            compute_model = compute_model if compute_model is not None else b_compute
+            comm_model = comm_model if comm_model is not None else b_comm
+            realloc_bound = realloc_bound if realloc_bound is not None else b_realloc
+            placement_hook = placement_hook if placement_hook is not None else b_place
         self.num_parts = num_partitions
         self.cap_list = cap_list
         self.base_pwr_list = base_pwr_list
@@ -364,15 +375,18 @@ class PartitionConfig:
         self.mapped_node_list = mapped_node_list or [None]*num_partitions
         self.swt_lat_list = swt_lat_list or [None]*num_partitions
         self.T_hp = T_hp
+        self.hw_backend = hw_backend
         self.compute_model = compute_model
+        self.comm_model = comm_model
         self.realloc_mode = realloc_mode
         self.realloc_bound = realloc_bound
+        self.placement_hook = placement_hook
 
 
 def acc_p_factory(
     policy: str,
     cfg: PartitionConfig,
-    stats_collector:StatisticsCollector=None,
+    stats_collector:CollectorProtocol | None=None,
     **kwargs
 ):
     """
@@ -397,6 +411,7 @@ def acc_p_factory(
             f"acc_p{i}", cfg.cap_list[i], cfg.base_pwr_list[i], cfg.G, cfg.mapped_node_list[i],
             stats_collector, compute_model=cfg.compute_model,
             realloc_mode=cfg.realloc_mode, realloc_bound=cfg.realloc_bound,
+            comm_model=cfg.comm_model, placement_hook=cfg.placement_hook,
         )
 
         # policy binding
