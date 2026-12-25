@@ -16,8 +16,9 @@ from pathlib import Path
 if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
+from cfgs.hardware.hw_params import FLOPS_PER_CORE
 from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
-from modeling.optimizer.delta_ver import SchedulingBayesNet, tardiness_loss
+from modeling.optimizer.delta_ver import SchedulingBayesNet, tardiness_loss, workload_debt_loss
 from modeling.optimizer.dist_custom import TruncatedNormal
 from modeling.optimizer.ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
                                     update_remaining)
@@ -153,6 +154,112 @@ def test_validate_sim_synthetic_4node() -> None:
     assert after["mean"] == 7. and after["miss_count"] == 0
     cut = evaluate_in_approach_sim(graph, num_hp=2, sim_end_t=5.)
     assert cut["missing_count"] == cut["miss_count"] == 2 and cut["mean"] is None
+
+
+def _contention_graph():
+    import networkx as nx
+
+    graph = nx.DiGraph(M=1, T_hp=10.)
+    graph.add_node("src", type="src", offset=0., duration=0.)
+    for name, offset in (("early", 0.), ("late", 8.)):
+        graph.add_node(name, type="op", offset=offset, ert=0., flops=4. * FLOPS_PER_CORE, ddl=10.)
+        graph.add_node(name + "_sink", type="sink", offset=offset, ddl=4.)
+        graph.add_edges_from([("src", name), (name, name + "_sink")])
+    return graph
+
+
+def test_multi_hp_contention_and_equivalence() -> None:
+    net, inputs = _synthetic()
+    for relaxed in (False, True):
+        single = net.rollout(inputs, relaxed=relaxed)
+        multi = net.rollout_multi_hp([inputs], n_warm_up=0, num_hp_eval=1, n_drain=0, relaxed=relaxed)
+        for key in ("finish_times", "sink_latencies"):
+            assert torch.equal(multi[key][:, 0], single[key])
+
+    net = SchedulingBayesNet(_contention_graph())
+    seq = net.sample_multi_hp_inputs(2, seed=0)
+    for ddl, early, late in [(10., [4., 16.], [12., 22.]), (5., [4., 14.], [16., 22.])]:
+        result = net.rollout_multi_hp(seq, {"early": ddl}, n_warm_up=0, num_hp_eval=2,
+                                      n_drain=0, relaxed=False)
+        times = result["finish_times"][0]
+        assert times[:, net.node_map["early"]].tolist() == early
+        assert times[:, net.node_map["late"]].tolist() == late
+
+
+def test_multi_hp_ad_vs_fd() -> None:
+    net = SchedulingBayesNet(_contention_graph(), M=2)
+    seq = net.sample_multi_hp_inputs(2, seed=0)
+    late = net.sink_nodes.index("late_sink")
+
+    def objective(e):
+        result = net.rollout_multi_hp(seq, {"early": e}, n_warm_up=0, num_hp_eval=1,
+                                      n_drain=1, relaxed=True)
+        # HP 0's late job only competes with HP 1's early job.
+        latency = result["eval_sink_latencies"][:, 0, late:late + 1]
+        return tardiness_loss(latency, net.sink_deadlines[late:late + 1])
+
+    point, h = 4.8, 1e-5
+    e = torch.tensor(point, dtype=net.dtype, requires_grad=True)
+    ad, = torch.autograd.grad(objective(e), e)
+    fd = (objective(point + h) - objective(point - h)) / (2 * h)
+    assert torch.isfinite(ad) and ad.abs() > 1e-5
+    assert abs(ad - fd) < 1e-4, (ad, fd)
+
+
+def test_multi_hp_smoke_real_window() -> None:
+    graph = _contention_graph()
+    graph.nodes["early"].update(ddl=2.1, e_max=4.2)
+    net = SchedulingBayesNet(graph, M=2, tau=0.5)
+    seq = net.sample_multi_hp_inputs(3, batch_size=2, seed=0)
+    result = net.rollout_multi_hp(seq, n_warm_up=1, num_hp_eval=1, n_drain=1,
+                                  relaxed=True, collect_deadline_snapshots=True)
+    snap = result["deadline_snapshots"]
+    for key in ("remaining", "activated", "workload"):
+        assert snap[key].shape == (2, 1, net.num_mids)
+    assert snap["deadlines"].shape == (1, net.num_mids)
+    torch.testing.assert_close(snap["deadlines"][0], net.T_hp + net.op_offsets + net.e_init)
+    early = net.op_nodes.index("early")
+    assert snap["activated"][:, 0, early].all()
+    assert (snap["remaining"][:, 0, early] > 0).all()
+    assert (snap["remaining"][:, 0, early] < snap["workload"][:, 0, early]).all()
+    loss = workload_debt_loss(snap["remaining"].flatten(1), snap["activated"].flatten(1),
+                              snap["workload"].flatten(1))
+    grad, = torch.autograd.grad(loss, net.u)
+    assert torch.isfinite(loss) and grad.isfinite().all() and grad.abs().max() > 1e-5
+
+
+def test_flow_eval_lidar_subgraph() -> None:
+    import networkx as nx
+    from modeling.optimizer.flow_eval import evaluate_lidar_flow
+
+    # X1_CANON (coalescing_scan/n_bins_max) 5-node join subgraph with discrete atom at 85.5726 ms.
+    graph = nx.DiGraph()
+    graph.add_node("streo_camera_pub_0_0", type="src", offset=0.0,
+                   var_dist={"loc": 0.0, "scale": 0.003333333333333334, "a": -3.0, "b": 3.0, "truncate": True})
+    graph.add_node("LiDAR_pub_0_0", type="src", offset=0.0,
+                   var_dist={"loc": 0.0, "scale": 0.006666666666666668, "a": -3.0, "b": 3.0, "truncate": True})
+    for name, ert, ddl, vals in (
+        ("Stereo_feature_enc_0_0", 0.00759786059, 0.062386147886, [178.674, 89.337, 357.348]),
+        ("Semantic_segm_0_0", 0.062386147886, 0.082351673299, [65.111, 32.5555, 130.222]),
+        ("Lidar_based_3dDet_0_0", 0.082351673299, 0.08879353108, [21.008, 10.504, 42.016]),
+    ):
+        flops_vals = [v * FLOPS_PER_CORE / 1000.0 for v in vals]
+        graph.add_node(name, type="op", offset=0.0, ert=ert, ddl=ddl,
+                       var_dist={"load_dist": {"values": flops_vals, "probs": [0.4, 0.4, 0.2]}})
+    graph.add_edges_from([
+        ("streo_camera_pub_0_0", "Stereo_feature_enc_0_0"),
+        ("Stereo_feature_enc_0_0", "Semantic_segm_0_0"),
+        ("Semantic_segm_0_0", "Lidar_based_3dDet_0_0"),
+        ("LiDAR_pub_0_0", "Lidar_based_3dDet_0_0"),
+    ])
+    report = evaluate_lidar_flow(graph, target="Lidar_based_3dDet_0_0", num_mc=20000, seed=0)
+    assert report["num_discrete_combos"] == 27
+    assert math.isclose(report["combo_prob_sum"], 1.0, abs_tol=1e-12)
+    assert report["bijection_max_err"] < 1e-10
+    assert report["exact_mixture_flow"]["tail_prob_abs_err_vs_mc"] < 0.01
+    assert report["exact_mixture_flow"]["ks_vs_mc"] < 0.02
+    assert math.isfinite(report["lognormal_surrogate_flow"]["mean_log_prob_on_self"])
+    assert math.isfinite(report["lognormal_surrogate_flow"]["mean_log_prob_on_positive_mc"])
 
 
 if __name__ == "__main__":

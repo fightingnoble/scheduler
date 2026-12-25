@@ -41,10 +41,19 @@ class SchedulerBase:
 
     def __init__(self, graph: nx.DiGraph | dict | str | Path, M: int | None = None,
                  cap_map: Mapping | None = None, time_scale: float = 1.,
-                 dtype: torch.dtype = torch.float64):
+                 dtype: torch.dtype = torch.float64, T_hp: float | None = None,
+                 e_max_mode: str = "ddl"):
         if time_scale <= 0:
             raise ValueError("time_scale must be positive")
+        if e_max_mode not in ("ddl", "sink_ddl"):
+            raise ValueError("e_max_mode must be 'ddl' or 'sink_ddl'")
+        self.graph_path = str(graph) if isinstance(graph, (str, Path)) else None
+        self.e_max_mode = e_max_mode
         self.graph = load_graph(graph)
+        raw_T_hp = self.graph.graph.get("T_hp", 0.1) if T_hp is None else T_hp
+        if not raw_T_hp > 0:
+            raise ValueError("T_hp must be positive")
+        self.T_hp = float(raw_T_hp) * time_scale
         self.M = self.graph.graph.get("M", 256) if M is None else M
         self.cap_map = cap_map
         self.time_scale = time_scale
@@ -77,10 +86,23 @@ class SchedulerBase:
         self.e_init = times(self.op_nodes, "ddl")
         self.e_min = times(self.op_nodes, "e_min", "ert")
         self.e_max = times(self.op_nodes, "e_max", "ddl")
-        if (self.e_min > self.e_max).any():
-            raise ValueError("Empty operator deadline interval")
         self.sink_offsets = times(self.sink_nodes, "offset")
         self.sink_deadlines = times(self.sink_nodes, "ddl")
+        if e_max_mode == "sink_ddl":
+            sink_abs_ddl = {
+                n: float(nodes[n].get("offset", 0.) + nodes[n]["ddl"]) * time_scale
+                for n in self.sink_nodes
+            }
+            updated = self.e_max.clone()
+            for i, n in enumerate(self.op_nodes):
+                desc = [x for x in nx.descendants(self.graph, n) if x in sink_abs_ddl]
+                if desc:
+                    op_off = float(nodes[n].get("offset", 0.)) * time_scale
+                    tightest = min(sink_abs_ddl[x] - op_off for x in desc)
+                    updated[i] = max(float(self.e_init[i].item()), tightest)
+            self.e_max = updated
+        if (self.e_min > self.e_max).any():
+            raise ValueError("Empty operator deadline interval")
         groups = partition_groups(self.graph, cap_map, self.M)
         self.partitions = [(cap, torch.tensor([self.node_map[n] - self.num_src for n in names]))
                            for cap, names in groups.values()]
@@ -127,6 +149,13 @@ class SchedulerBase:
             for i, (values, distribution) in enumerate(self.loads, self.num_src):
                 work[:, i] = values[0] if values.numel() == 1 else values[draw(f"load_{i}", distribution)]
         return {"src_duration": duration, "src_finish": finish, "op_workload": work}
+
+    def sample_multi_hp_inputs(self, num_hp: int, batch_size: int = 1,
+                               seed: int | None = None) -> list[dict[str, Tensor]]:
+        if num_hp < 1 or batch_size < 1:
+            raise ValueError("num_hp and batch_size must be positive")
+        return [self.sample_inputs(batch_size, None if seed is None else seed + c)
+                for c in range(num_hp)]
 
     def get_sink_metadata(self) -> dict:
         return {"indices": [self.node_map[n] for n in self.sink_nodes],
