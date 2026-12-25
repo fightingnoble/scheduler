@@ -115,3 +115,7 @@
 | `repo_check.py deps` + Tarjan SCC | `ACTIVE_FILES=88`, `TOTAL_EDGES=254`, `BIDIR_COUNT=0`, `SCC_COUNT=0`（90 个活跃 `.py`） |
 
 说明：上述单/多 HP 指标基于 `validate_sim.py`（`policy=reserv`, `realloc_mode=off`, `seed=0`），`LightweightCollector` 已通过 `isinstance(..., CollectorProtocol)` 运行时协议校验。
+
+---
+
+> **Phase 2 进展**：多 HP 展开、跨 HP EDF 反转根因与 E4 真实子图 Flow 验证见 [optimizer_phase2_report.md](./optimizer_phase2_report.md)。

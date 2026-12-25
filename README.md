@@ -45,6 +45,7 @@ python scripts/repo_check.py links
 | 查看调度层与执行仿真层的接口契约（Spec） | [doc/spec/sim/execution_backend_interface.md](doc/spec/sim/execution_backend_interface.md) |
 | 查看后端接入的技术路线与设计思路（实现方案） | [doc/dev/execution_backend_plan.md](doc/dev/execution_backend_plan.md) |
 | 了解概率调度优化器的目标纠偏与 Flow 设计决策 | [doc/dev/optimizer_design_corrections.md](doc/dev/optimizer_design_corrections.md) |
+| 查看 Phase 2 多 HP 优化演进与留出集实测报告 | [doc/dev/optimizer_phase2_report.md](doc/dev/optimizer_phase2_report.md) |
 | 查阅论文论点与实验规范 | [doc/spec/readme.md](doc/spec/readme.md) |
 | 查看整理成果、量化变化与待决策项 | [doc/dev/refactor_retrospective_2026.md](doc/dev/refactor_retrospective_2026.md) |
 | 修改代码或跑测试前确认硬规则 | [CLAUDE.md](CLAUDE.md) |
