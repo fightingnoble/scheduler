@@ -30,6 +30,7 @@
 
 - **v2 4 协议硬件建模接口（无 `ExecutionEngine`）**：见 [执行仿真接口规范](../spec/sim/execution_backend_interface.md)。根目录仅留 `interfaces.py` 与 `selector.py`。
 - **分类后端 + 一体化仿真器可组合装配（`f56915e`）**：见 [实现落点](./execution_backend_plan.md)。原子实现分入 `compute/`、`comm/`、`reallocation/`、`placement/`；一体化多品类仿真器整包放入 `simulators/` 并支持通过 `selector.py`（`register_simulator` / `compose_backend`）按品类局部覆写；旧运行时状态容器隔离至 `legacy/`（`utils.py:load_pickle()` 同时兼容 `model.*` 与 `modeling.hardware.*` 历史路径）。
+- **概率调度优化器设计纠偏**：见 [optimizer_design_corrections.md](./optimizer_design_corrections.md)（说明优化目标与 `optim.tex` 分歧、宏观可逆 `DAGCompletionTransform` Flow 及 Phase 1 范围）。
 - **重分配切换延迟口径**：见 [重分配切换延迟建模规范](../spec/model/reallocation_latency_spec.md)。统一使用分区级保守上界 `swt_lat`，不由后端动态定价。
 - **Bug B 修复与 Bug A 暂缓**：Bug B（旧动态路径 `seconds-as-bytes`）已在 `52a1d4b` 独立修复；Bug A（`approach_def.py`）经用户确认暂不改动。
 - **`sglb` 局部子集重分配与三档切换开关（`70e8396`）**：支持 `off` / `partition` / `subset`，仅阻塞核数变化任务，按受影响核数缩放切换延迟。
