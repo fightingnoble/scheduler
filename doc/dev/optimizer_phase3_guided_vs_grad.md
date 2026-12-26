@@ -217,3 +217,4 @@ OMP_NUM_THREADS=4 "$TPY" -m modeling.optimizer.delta_ver \
 
 - [Phase 2 实验报告](./optimizer_phase2_report.md)
 - [优化器设计修正说明](./optimizer_design_corrections.md)
+- [Phase 3 v2：Straight-Through 分区优化与切换时延相变](./optimizer_phase3_v2_report.md)

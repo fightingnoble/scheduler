@@ -47,6 +47,7 @@ python scripts/repo_check.py links
 | 了解概率调度优化器的目标纠偏与 Flow 设计决策 | [doc/dev/optimizer_design_corrections.md](doc/dev/optimizer_design_corrections.md) |
 | 查看 Phase 2 多 HP 优化演进与留出集实测报告 | [doc/dev/optimizer_phase2_report.md](doc/dev/optimizer_phase2_report.md) |
 | 查看 Phase 3 v1 Guided 启发式 vs 反向传播分区/映射对比报告 | [doc/dev/optimizer_phase3_guided_vs_grad.md](doc/dev/optimizer_phase3_guided_vs_grad.md) |
+| 查看 Phase 3 v2 Straight-Through `s_i` 与切换时延相变报告 | [doc/dev/optimizer_phase3_v2_report.md](doc/dev/optimizer_phase3_v2_report.md) |
 | 查阅论文论点与实验规范 | [doc/spec/readme.md](doc/spec/readme.md) |
 | 查看整理成果、量化变化与待决策项 | [doc/dev/refactor_retrospective_2026.md](doc/dev/refactor_retrospective_2026.md) |
 | 修改代码或跑测试前确认硬规则 | [CLAUDE.md](CLAUDE.md) |
