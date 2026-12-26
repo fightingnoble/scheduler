@@ -238,3 +238,4 @@ OMP_NUM_THREADS=4 "$TPY" -m modeling.optimizer.delta_ver \
 
 - [优化器设计修正](./optimizer_design_corrections.md)
 - [重构交接说明](./refactor_handoff.md)
+- [Phase 3 v1：Guided vs 反向传播分区与映射对比](./optimizer_phase3_guided_vs_grad.md)
