@@ -42,31 +42,66 @@ def load_graph(source: str | Path | dict | nx.DiGraph) -> nx.DiGraph:
     return graph
 
 
-def apply_e_overrides(graph_dict_or_nx: dict | nx.DiGraph, e_overrides: Mapping) -> dict | nx.DiGraph:
-    """Apply relative deadlines in native graph units to a private copy."""
+def export_guided_spec(graph_path, bin_list_pkl_path, out_path=None) -> dict:
+    """Translate Guided's offline bin tables to a portable simulator-free spec."""
+    from approach.approach_def import MyGraph
+    from approach.approach_initiator import get_partition_info, load_graph_from_json
+    from cfgs.hardware import BW_DRAM, GLB_BUFFER_SIZE_PER_CORE
+    from modeling.hardware.reallocation.static_bound import StaticReallocationBound
+    from utils import load_pickle
+
+    *graph_args, pid2name = load_graph_from_json(str(graph_path), 1.)
+    graph = MyGraph(*graph_args)
+    count, caps, _, groups, _ = get_partition_info(load_pickle(bin_list_pkl_path), graph, pid2name)
+    ops = graph_args[1]
+    tasks = {str(n): i for i, group in enumerate(groups) for n in group if n in ops}
+    if len(tasks) != len(ops):
+        raise ValueError("Guided bins do not cover every operator")
+    bound = StaticReallocationBound(BW_DRAM, GLB_BUFFER_SIZE_PER_CORE)
+    spec = dict(graph_path=str(graph_path), bin_list_path=str(bin_list_pkl_path),
+                total_cores=int(sum(caps)), num_bins=count,
+                cap_map={str(i): int(c) for i, c in enumerate(caps)},
+                task_partition=tasks, swt_lat_per_core_s=bound.upper_bound(1))
+    if out_path is not None:
+        Path(out_path).write_text(json.dumps(spec, indent=2, allow_nan=False) + "\n")
+    return spec
+
+
+def _apply_op_values(graph_dict_or_nx, overrides, field, convert):
     result = copy.deepcopy(graph_dict_or_nx)
     ops = {str(n): d for n, d in _nodes(result) if d["type"] == "op"}
     ids = {str(d["node_id"]): d for d in ops.values() if "node_id" in d}
-    for key, value in e_overrides.items():
+    for key, value in overrides.items():
         node = ops.get(str(key)) or ids.get(str(key))
         if node is None:
             raise KeyError(f"Unknown operator {key}")
-        node["ddl"] = float(value)
+        node[field] = convert(value)
     return result
+
+
+def apply_e_overrides(graph_dict_or_nx: dict | nx.DiGraph, e_overrides: Mapping) -> dict | nx.DiGraph:
+    """Apply relative deadlines in native graph units to a private copy."""
+    return _apply_op_values(graph_dict_or_nx, e_overrides, "ddl", float)
+
+
+def apply_task_partition(graph_dict_or_nx, task_partition: Mapping[str, int]):
+    return _apply_op_values(graph_dict_or_nx, task_partition, "partition", int)
 
 
 def partition_groups(graph: nx.DiGraph, cap_map: Mapping | None, default_cap: int) -> dict:
     """Without a capacity map all operators share one pool."""
     caps = {str(k): int(v) for k, v in (cap_map or {}).items()}
-    groups = {}
+    groups = {k: (cap, []) for k, cap in caps.items()}
     for n, d in graph.nodes(data=True):
         if d["type"] == "op":
             key = str(d.get("partition", 0)) if caps else "0"
             cap = caps.get(key, default_cap)
-            if cap < 1:
-                raise ValueError(f"Invalid capacity for partition {key}")
             groups.setdefault(key, (cap, []))[1].append(n)
-    return groups
+    for key, (cap, _) in groups.items():
+        if cap < 1:
+            raise ValueError(f"Invalid capacity for partition {key}")
+    order = sorted(groups, key=lambda k: (0, int(k)) if k.lstrip("-").isdigit() else (1, k))
+    return {k: groups[k] for k in order}
 
 
 def distribution_info(node: dict) -> dict:
@@ -108,6 +143,9 @@ class LightweightCollector:
         self.samples = {str(n): [] for n in sink_names}
         self.num_hp = num_hp
         self.late = dict.fromkeys(self.samples, 0)
+        self.realloc_count = 0
+        self.realloc_total_ld = 0.
+        self.realloc_denominator = None
 
     def record_e2e_finish(self, G: Any, sink_name: str, finish_t: float) -> None:
         name = sink_name.rsplit("_", 1)[0]
@@ -135,6 +173,9 @@ class LightweightCollector:
         count = len(self.samples)
         result = self._metrics(values, count * self.num_hp, sum(self.late.values()))
         result["expected_per_hp"] = count
+        denom = self.realloc_denominator
+        result.update(realloc_count=self.realloc_count, realloc_total_ld=self.realloc_total_ld,
+                      realloc_ratio=self.realloc_total_ld / denom if denom and denom > 0 else 0.)
         result["per_sink"] = {
             n: dict(self._metrics(row, self.num_hp, self.late[n]), samples=row)
             for n, row in self.samples.items()
@@ -152,10 +193,10 @@ class LightweightCollector:
 
     def record_realloc(self, partition_id: str, delta_ld: float, task_list: list[str],
                        affected_cores: int | None = None) -> None:
-        pass
+        self.realloc_total_ld += float(delta_ld)
 
     def record_realloc_num(self, partition_id: str, task_list: list[str]) -> None:
-        pass
+        self.realloc_count += 1
 
     def record_sched_overhead(self, partition_id: str, elapsed_s: float, swt_lat_s: float) -> None:
         pass
@@ -215,7 +256,10 @@ def _simulation_graph(graph: nx.DiGraph, factor: float, base_seed: int, var_en: 
 
 def evaluate_in_approach_sim(graph_source, e_overrides=None, policy="reserv", realloc_mode="off",
                              num_hp=5, var_en=True, cap_map=None, default_cap=None, seed=0,
-                             time_norm_factor=None, sim_end_t=None) -> dict:
+                             time_norm_factor=None, sim_end_t=None,
+                             task_partition: Mapping[str, int] | None = None,
+                             use_hw_swt_lat: bool = False, swt_lat_per_core: float | None = None,
+                             swt_lat_list: list[float] | None = None) -> dict:
     """Replay native graph times with ideal compute, zero I/O and no dropping."""
     from approach.approach_initiator import initialize_events, instantiate_processors
     from approach.approach_sched import PartitionConfig
@@ -223,7 +267,11 @@ def evaluate_in_approach_sim(graph_source, e_overrides=None, policy="reserv", re
     from modeling import sim_time
     from modeling.hardware.selector import create_compute_model
 
-    graph = apply_e_overrides(load_graph(graph_source), e_overrides or {})
+    graph = load_graph(graph_source)
+    if task_partition is not None:
+        graph = apply_task_partition(graph, task_partition)
+    if e_overrides:
+        graph = apply_e_overrides(graph, e_overrides)
     period = graph.graph.get("T_hp", 0.1)
     if default_cap is None:
         default_cap = graph.graph.get("M", 256)
@@ -237,9 +285,22 @@ def evaluate_in_approach_sim(graph_source, e_overrides=None, policy="reserv", re
     collector = LightweightCollector(sinks, num_hp)
     model = create_compute_model("ideal")
     count = len(groups)
-    cfg = PartitionConfig(count, [cap for cap, _ in groups.values()], [model.base_power] * count,
+    caps = [cap for cap, _ in groups.values()]
+    collector.realloc_denominator = sum(caps) * num_hp * period * model.base_power
+    if swt_lat_list is None:
+        if swt_lat_per_core is not None:
+            swt_lat_list = [c * swt_lat_per_core for c in caps]
+        elif use_hw_swt_lat:
+            from modeling.hardware.reallocation.static_bound import StaticReallocationBound
+            bound = StaticReallocationBound()
+            swt_lat_list = [bound.upper_bound(c) for c in caps]
+        else:
+            swt_lat_list = [0.] * count
+    if len(swt_lat_list) != count:
+        raise ValueError("Expected one switching latency per partition")
+    cfg = PartitionConfig(count, caps, [model.base_power] * count,
                           G, mapped_node_list=[nodes for _, nodes in groups.values()],
-                          swt_lat_list=[0.] * count, T_hp=period, compute_model=model,
+                          swt_lat_list=swt_lat_list, T_hp=period, compute_model=model,
                           realloc_mode=realloc_mode)
     previous_unit = sim_time.time_unit
     try:
@@ -256,25 +317,46 @@ def evaluate_in_approach_sim(graph_source, e_overrides=None, policy="reserv", re
                            hyperperiod_driver=driver)
     finally:
         sim_time.time_unit = previous_unit
-    return collector.summary()
+    return dict(collector.summary(), num_bins=count, caps=caps)
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Compare deadlines in approach_sim")
-    parser.add_argument("--graph", required=True)
-    parser.add_argument("--params", type=Path, required=True)
+    parser.add_argument("--graph")
+    parser.add_argument("--guided-spec", type=Path)
+    parser.add_argument("--params", type=Path)
+    parser.add_argument("--use-hw-swt-lat", action="store_true")
+    parser.add_argument("--swt-lat-per-core", type=float)
     parser.add_argument("--num-hp", type=int, default=5)
     parser.add_argument("--policy", default="reserv")
     parser.add_argument("--realloc-mode", default="off")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--out", type=Path)
     args = parser.parse_args()
-    params = json.loads(args.params.read_text())
+    if not args.guided_spec and not (args.graph and args.params):
+        parser.error("Provide --guided-spec or both --graph and --params")
+    spec = json.loads(args.guided_spec.read_text()) if args.guided_spec else {}
+    params = json.loads(args.params.read_text()) if args.params else {}
     config = params.get("config", {})
+    graph = args.graph or spec["graph_path"]
+    per_core = args.swt_lat_per_core
+    if per_core is None:
+        per_core = spec.get("swt_lat_per_core_s", config.get("swt_lat_per_core_s"))
     kwargs = dict(policy=args.policy, realloc_mode=args.realloc_mode, num_hp=args.num_hp,
-                  seed=args.seed, cap_map=config.get("cap_map"), default_cap=config.get("M"))
-    report = {"baseline": evaluate_in_approach_sim(args.graph, **kwargs),
-              "overridden": evaluate_in_approach_sim(args.graph, params["e_overrides"], **kwargs)}
+                  seed=args.seed, cap_map=spec.get("cap_map", config.get("cap_map")),
+                  task_partition=spec.get("task_partition", config.get("task_partition")),
+                  default_cap=spec.get("total_cores", config.get("M")),
+                  use_hw_swt_lat=args.use_hw_swt_lat, swt_lat_per_core=per_core)
+    with redirect_stdout(io.StringIO()):
+        baseline = evaluate_in_approach_sim(graph, **kwargs)
+        for key in ("cap_map", "task_partition"):
+            if key in params:
+                kwargs[key] = params[key]
+            elif config.get(key) is not None:
+                kwargs[key] = config[key]
+        overridden = (evaluate_in_approach_sim(graph, params.get("e_overrides"), **kwargs)
+                      if args.params else baseline)
+    report = {"baseline": baseline, "overridden": overridden}
     output = json.dumps(report, indent=2, allow_nan=False)
     if args.out:
         args.out.write_text(output + "\n")

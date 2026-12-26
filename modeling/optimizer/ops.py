@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import math
+
 import torch
 from torch import Tensor
 
@@ -32,27 +34,43 @@ def allocate_hard(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int,
     return torch.diff(used, prepend=torch.zeros_like(used[..., :1]))
 
 
-def allocate_relaxed(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int,
+def allocate_relaxed(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int | Tensor,
                      tau: float = 0.15, active_mask: Tensor | None = None,
-                     is_source: Tensor | None = None, slack_eps: float = 1e-4) -> Tensor:
+                     is_source: Tensor | None = None, slack_eps: float = 1e-4,
+                     max_cap: int | None = None) -> Tensor:
     """Sigmoid staircase with a C1 quadratic blend near capacity ties."""
     if tau <= 0 or slack_eps <= 0:
         raise ValueError("tau and slack_eps must be positive")
-    if cap <= 0:
+    continuous = isinstance(cap, Tensor)
+    if not continuous and cap <= 0:
         return torch.zeros_like(w_rem)
+    if max_cap is None:
+        max_cap = math.ceil(cap.detach().max().item()) if continuous else cap
     x = w_rem / (e_i - t_curr).clamp_min(slack_eps)
-    steps = torch.arange(1, cap, device=x.device, dtype=x.dtype)
+    steps = torch.arange(1, max(1, int(max_cap)), device=x.device, dtype=x.dtype)
     demand = 1 + torch.sigmoid((x.unsqueeze(-1) - steps) / tau).sum(-1)
     requests = _requests(w_rem, demand, active_mask, is_source)
-    # Smooth min(demand, remaining) only for competing operators. The
-    # correction is at most width/4 and vanishes outside the transition.
+    # A learned capacity also needs a smooth tie for the first request.
     width = min(tau, 0.5)
-    remaining = torch.full_like(requests[..., 0], float(cap))
+    if continuous:
+        remaining = cap.to(device=x.device, dtype=x.dtype).clamp_min(0).expand_as(requests[..., 0])
+        if is_source is None:
+            # Positive requests are >= 1 and width <= 1/2. Only one prefix can
+            # be in the blend, and the next positive request takes its residue.
+            # Differencing smoothed prefixes avoids a Python loop over jobs.
+            req = requests.cumsum(-1)
+            remaining = remaining.unsqueeze(-1)
+            gap = (remaining - req).abs()
+            correction = (width - gap).clamp_min(0).square() / (4 * width)
+            used = torch.minimum(remaining, req) - torch.where(req > 0, correction, 0.)
+            return torch.diff(used, prepend=torch.zeros_like(used[..., :1]))
+    else:
+        remaining = torch.full_like(requests[..., 0], float(cap))
     allocated = []
     for i, req in enumerate(requests.unbind(-1)):
         gap = (remaining - req).abs()
         correction = (width - gap).clamp_min(0).square() / (4 * width)
-        blend = (req > 0) & (remaining < cap)
+        blend = req > 0 if continuous else (req > 0) & (remaining < cap)
         if is_source is not None:
             blend = blend & ~is_source[..., i]
         q = torch.minimum(remaining, req) - torch.where(blend, correction, 0.)

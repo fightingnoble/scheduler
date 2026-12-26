@@ -1,13 +1,5 @@
 from __future__ import annotations
 
-try:
-    import pytest
-    torch = pytest.importorskip("torch")
-    pyro = pytest.importorskip("pyro")
-except ImportError:
-    import torch
-    import pyro
-
 import math
 import sys
 import traceback
@@ -17,14 +9,29 @@ if __name__ == "__main__":
     sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from cfgs.hardware.hw_params import FLOPS_PER_CORE
-from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
-from modeling.optimizer.delta_ver import SchedulingBayesNet, tardiness_loss, workload_debt_loss
-from modeling.optimizer.dist_custom import TruncatedNormal
-from modeling.optimizer.ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
-                                    update_remaining)
-from modeling.optimizer.scheduler_base import build_synthetic_4node_dag
 from modeling.optimizer.validate_sim import (LightweightCollector, apply_e_overrides,
                                              evaluate_in_approach_sim)
+
+try:
+    import torch
+    import pyro
+except ModuleNotFoundError as exc:
+    if exc.name not in ("torch", "pyro") or __name__ == "__main__":
+        raise
+    import pytest
+
+    @pytest.fixture(autouse=True)
+    def require_optimizer(request):
+        if request.function is not test_validate_sim_partition_mode_realloc_metrics:
+            pytest.skip("Optimizer requires torch and pyro")
+else:
+    from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
+    from modeling.optimizer.delta_ver import (SchedulingBayesNet, legalize_partition, tardiness_loss,
+                                              workload_debt_loss)
+    from modeling.optimizer.dist_custom import TruncatedNormal
+    from modeling.optimizer.ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
+                                        update_remaining)
+    from modeling.optimizer.scheduler_base import build_synthetic_4node_dag
 
 
 def _synthetic():
@@ -260,6 +267,81 @@ def test_flow_eval_lidar_subgraph() -> None:
     assert report["exact_mixture_flow"]["ks_vs_mc"] < 0.02
     assert math.isfinite(report["lognormal_surrogate_flow"]["mean_log_prob_on_self"])
     assert math.isfinite(report["lognormal_surrogate_flow"]["mean_log_prob_on_positive_mc"])
+
+
+def test_allocate_relaxed_differentiable_cap() -> None:
+    work = torch.tensor([[3., 4.]], dtype=torch.double)
+    e = work.new_tensor([3., 4.], requires_grad=True)
+    cap = work.new_tensor(2.98, requires_grad=True)
+
+    def objective(c, deadlines):
+        q = allocate_relaxed(work, 0., deadlines, c, max_cap=5)
+        return (q * work.new_tensor([1., 2.])).sum()
+
+    dc, de = torch.autograd.grad(objective(cap, e), (cap, e))
+    h = 1e-5
+    fd = (objective(cap + h, e) - objective(cap - h, e)) / (2 * h)
+    assert dc.abs() > 1e-5 and (dc - fd).abs() < 1e-4
+    for i, step in enumerate(torch.eye(2, dtype=e.dtype) * h):
+        fd = (objective(cap, e + step) - objective(cap, e - step)) / (2 * h)
+        assert de[i].abs() > 1e-5 and (de[i] - fd).abs() < 1e-4
+    torch.testing.assert_close(allocate_relaxed(work, 0., e, work.new_tensor(3.)),
+                               allocate_relaxed(work, 0., e, 3))
+    assert not allocate_relaxed(work, 0., e, work.new_tensor(0.)).any()
+    # A lone job at a capacity tie must retain both derivatives.
+    tie = work.new_tensor(1.5, requires_grad=True)
+    q = allocate_relaxed(work[:, :1], 0., e[:1], tie, max_cap=2)
+    dc, de = torch.autograd.grad(q.sum(), (tie, e))
+    assert 0 < dc < 1 and de[0] < 0
+
+
+def test_multi_partition_swt_lat_grad_and_legalize() -> None:
+    graph = build_synthetic_4node_dag()
+    graph.add_node("D", type="op", flops=2. * FLOPS_PER_CORE, ddl=8., e_min=3.)
+    graph.add_edges_from([("src", "D"), ("D", "C")])
+    mapping = {"A": 2, "B": 10, "C": 2, "D": 10}
+    net = SchedulingBayesNet(graph, cap_map={"10": 2, 2: 2}, task_partition=mapping,
+                             swt_lat_per_core=.1)
+    assert graph.nodes["A"]["partition"] == 0 and net.partition_ids == [2, 10]
+    probs = torch.tensor([[0., 0., 1.], [1., 0., 0.], [0., 0., 1.]])
+    bins, caps = legalize_partition(probs, torch.tensor([1., 7., 3.]), 7, min_cores=4)
+    assert bins == [1, 0, 1] and caps == [2, 5]
+    assert legalize_partition(probs[:1], torch.ones(3), 7) == ([0], [7])
+    seq = net.sample_multi_hp_inputs(2, batch_size=2, seed=0)
+    hard = net.rollout_multi_hp(seq, net.e_init, 0, 2, 0, use_swt_lat=True)
+    # B runs on one core after the initial two-core switch.
+    assert torch.allclose(hard["finish_times"][:, 0, net.node_map["B"]], net.e_init.new_full((2,), 3.2))
+    for mode in ("cap_e", "joint"):
+        result = net.train_multi_hp(num_epochs=2, exact_inputs_seq=seq, n_warm_up=0,
+                                    num_hp_eval=2, n_drain=0, param_mode=mode,
+                                    use_swt_lat=True, mean_weight=.1)
+        for param in [net.u, net.v] + ([net.assign_logits] if mode == "joint" else []):
+            assert param.grad.isfinite().all() and param.grad.abs().max() > 0
+        assert all(map(math.isfinite, result["history"]))
+        assert [row["epoch"] for row in result["history_eval"]] == [0, 2]
+        assert result["history_eval"][0] == {"epoch": 0, **result["metrics_before"]}
+        assert result["metrics_before"]["mean"] == hard["eval_sink_latencies"].mean().item()
+        assert sum(result["cap_map"].values()) == net.M
+        assert all(isinstance(c, int) and c > 0 for c in result["cap_map"].values())
+        assert set(result["task_partition"]) == set(mapping)
+
+
+def test_validate_sim_partition_mode_realloc_metrics() -> None:
+    try:
+        import tdigest
+    except ImportError:
+        print("SKIP simulator replay (tdigest unavailable)")
+        return
+    graph = _contention_graph()
+    report = evaluate_in_approach_sim(graph, num_hp=2, task_partition={"early": 10, "late": 2},
+                                      cap_map={"10": 1, 2: 2}, realloc_mode="partition",
+                                      use_hw_swt_lat=True)
+    assert report["num_bins"] == 2 and report["caps"] == [2, 1]
+    assert report["realloc_count"] > 0 and report["realloc_total_ld"] > 0
+    assert math.isfinite(report["realloc_ratio"]) and report["realloc_ratio"] >= 0
+    assert math.isclose(report["realloc_ratio"], report["realloc_total_ld"] /
+                        (3 * 2 * graph.graph["T_hp"] * FLOPS_PER_CORE))
+    assert "partition" not in graph.nodes["early"]
 
 
 if __name__ == "__main__":

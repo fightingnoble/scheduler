@@ -17,6 +17,32 @@ from .ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
 from .scheduler_base import SchedulerBase
 
 
+@torch.no_grad()
+def legalize_partition(assign_probs: Tensor, cap_cont: Tensor, total_cores: int,
+                       min_cores: int = 1) -> tuple[list[int], list[int]]:
+    """Compact occupied bins and apportion the residual budget by largest remainder."""
+    hard = assign_probs.argmax(-1).tolist()
+    occupied = sorted(set(hard))
+    count = len(occupied)
+    if not count or count > total_cores:
+        raise ValueError("Need at least one operator and one core per occupied bin")
+    remap = {p: i for i, p in enumerate(occupied)}
+    hard = [remap[p] for p in hard]
+    if count == 1:
+        return hard, [total_cores]
+    if min_cores < 1 or count * min_cores > total_cores:
+        min_cores = 1
+    budget = total_cores - count * min_cores
+    weights = cap_cont[occupied].double().clamp_min(0)
+    if not weights.sum():
+        weights = torch.ones_like(weights)
+    quota = budget * weights / weights.sum()
+    whole = quota.floor().long()
+    order = (quota - whole).argsort(descending=True, stable=True)
+    whole[order[:budget - int(whole.sum())]] += 1
+    return hard, (whole + min_cores).tolist()
+
+
 def tardiness_loss(sink_latencies: Tensor, sink_deadlines: Tensor, beta: float = 0.5,
                    mean_weight: float = 0.05, normalize: bool = True) -> Tensor:
     """Expected sum over sinks. beta is in the same time units as latency."""
@@ -52,8 +78,11 @@ class SchedulingBayesNet(SchedulerBase):
     def __init__(self, graph, M: int | None = None, cap_map: Mapping | None = None,
                  time_scale: float = 1., dtype: torch.dtype = torch.float64,
                  mode: str = "per_task", tau: float = 0.15, T_hp: float | None = None,
-                 e_max_mode: str = "ddl"):
-        super().__init__(graph, M, cap_map, time_scale, dtype, T_hp=T_hp, e_max_mode=e_max_mode)
+                 e_max_mode: str = "ddl", task_partition: Mapping[str, int] | None = None,
+                 swt_lat_per_core: float = 0., guided_spec: Mapping | None = None):
+        super().__init__(graph, M, cap_map, time_scale, dtype, T_hp=T_hp, e_max_mode=e_max_mode,
+                         task_partition=task_partition, swt_lat_per_core=swt_lat_per_core,
+                         guided_spec=guided_spec)
         self.tau = tau
         self._init_params(mode)
 
@@ -153,8 +182,13 @@ class SchedulingBayesNet(SchedulerBase):
     def rollout_multi_hp(self, inputs_seq, e_params=None, n_warm_up: int = 1,
                          num_hp_eval: int = 2, n_drain: int = 1, relaxed: bool = False,
                          collect_deadline_snapshots: bool = False,
-                         snapshot_deadlines: Tensor | Mapping | None = None) -> dict[str, Tensor]:
-        """Share EDF partitions across periods and stop when the evaluation window finishes."""
+                         snapshot_deadlines: Tensor | Mapping | None = None,
+                         cap_override: Tensor | None = None, assign_probs: Tensor | None = None,
+                         use_swt_lat: bool = False, swt_lat_per_core: float | None = None) -> dict[str, Tensor]:
+        """Share EDF partitions across periods and stop when the evaluation window finishes.
+
+        Switching overrides here and in train_multi_hp use the scheduler's scaled time units.
+        """
         if n_warm_up < 0 or num_hp_eval < 1 or n_drain < 0:
             raise ValueError("Expected nonnegative warm-up and drain and at least one evaluation HP")
         eval_start, eval_end = n_warm_up, n_warm_up + num_hp_eval
@@ -191,16 +225,46 @@ class SchedulingBayesNet(SchedulerBase):
             snap_captured = torch.zeros_like(done)
 
         # Stable EDF ties follow period, then topological operator index.
+        caps = self.partition_caps if cap_override is None else cap_override
+        P = len(caps)
+        if assign_probs is not None and assign_probs.shape != (m, P):
+            raise ValueError("Expected an assignment matrix of shape [num_mids, num_bins]")
+        if assign_probs is None and P != len(self.partitions):
+            raise ValueError("Expected one capacity per partition")
+        joint = relaxed and assign_probs is not None
+        per_core = self.swt_lat_per_core if swt_lat_per_core is None else swt_lat_per_core
+        switching = use_swt_lat and per_core > 0
+        if switching:
+            realloc_rem = work.new_zeros(B, P)
+            prev_active = torch.zeros_like(done.flatten(1))
+            if not relaxed:
+                prev_q = torch.zeros_like(work.flatten(1))
+
         groups = []
         hp_base = torch.arange(K)[:, None] * m
-        for cap, part_ids in self.partitions:
-            flat_ids = (hp_base + part_ids.sort().values).flatten()
-            order = flat_ids[deadlines_flat[flat_ids].argsort(stable=True)]
-            groups.append((cap, order))
+        if joint:
+            caps = torch.as_tensor(caps, dtype=self.dtype)
+            order_all = deadlines_flat.argsort(stable=True)
+        else:
+            if assign_probs is None:
+                parts = [ids for _, ids in self.partitions]
+            else:
+                hard = assign_probs.argmax(-1)
+                parts = [(hard == p).nonzero(as_tuple=True)[0] for p in range(P)]
+            for cap, part_ids in zip(caps, parts):
+                flat_ids = (hp_base + part_ids.sort().values).flatten()
+                order = flat_ids[deadlines_flat[flat_ids].argsort(stable=True)]
+                groups.append((cap if relaxed else int(cap), order))
+            if switching and not relaxed:
+                bin_ids = self._fixed_assignment() if assign_probs is None else hard
+                job_bins = bin_ids.repeat(K)
 
         adj_op, in_deg_op = self.adj_mat[s:], self.in_degree[s:]
         first_release = release.amin(-1) if m else hp_start
         event_bound = K * (3 * self.num_tasks + (m if collect_deadline_snapshots else 0)) + 1
+        if switching:
+            # Each arrival can start at most one switch per bin, plus hard starvation releases.
+            event_bound += K * m * (P if joint else 2)
         for _ in range(event_bound):
             t_flat = t.squeeze(-1)
             hp_alive = (first_release[None, :] <= t_flat) & ~done.all(-1)
@@ -235,17 +299,69 @@ class SchedulingBayesNet(SchedulerBase):
 
             work_flat, active_flat = work.flatten(1), active.flatten(1)
             q_flat = torch.zeros_like(work_flat)
-            for cap, order in groups:
+            if switching:
+                arrivals = active_flat & ~prev_active & ~frozen.squeeze(-1)
+                prev_active = active_flat
+            if joint:
+                # Share the EDF order and staircase across bins: [batch, bin, active job].
+                ids = order_all[active_flat[:, order_all].any(0)]
+                if ids.numel():
+                    weights = assign_probs[ids % m].T
+                    if switching:
+                        trigger = 1 - (1 - weights * arrivals[:, None, ids]).prod(-1)
+                        realloc_rem = realloc_rem + trigger * (per_core * caps)
+                    local_t = t_flat + realloc_rem if switching else t_flat
+                    mask = active_flat[:, None, ids]
+                    if switching:
+                        mask = mask & (local_t <= t_flat).unsqueeze(-1)
+                    allocation = allocate_relaxed(
+                        work_flat[:, None, ids] * weights, local_t.unsqueeze(-1),
+                        deadlines_flat[ids], caps, tau=self.tau, active_mask=mask, max_cap=self.M)
+                    q_flat = q_flat.index_copy(1, ids, allocation.sum(1))
+            elif switching:
+                delays = list(realloc_rem.unbind(1))
+            for p, (cap, order) in enumerate(groups):
                 ids = order[active_flat[:, order].any(0)]
                 if not ids.numel():
                     continue
-                args = (work_flat[:, ids], t_flat, deadlines_flat[ids], cap)
+                mask = active_flat[:, ids]
+                local_t = t_flat
+                if switching:
+                    new = arrivals[:, ids]
+                    trigger = new.any(-1)
+                    if not relaxed:
+                        # Completed jobs release their cores before the EDF preemption test.
+                        running = prev_q[:, ids] * mask
+                        idle = running.sum(-1) < cap
+                        ddl = deadlines_flat[ids].expand_as(running)
+                        preempt = (ddl.masked_fill(~new, torch.inf).amin(-1) <
+                                   ddl.masked_fill(running == 0, -torch.inf).amax(-1))
+                        freed = ((prev_q[:, order] > 0) & ~active_flat[:, order]).any(-1)
+                        waiting = (mask & ~new & (running == 0)).any(-1)
+                        trigger = (trigger & (idle | preempt)) | (idle & freed & waiting)
+                        trigger = trigger & (delays[p] <= 0)
+                    delays[p] = delays[p] + trigger.to(self.dtype) * (per_core * cap)
+                    # At unblock the clock has already consumed the switching slack.
+                    local_t = t_flat + delays[p][:, None]
+                    if relaxed:
+                        mask = mask & (local_t <= t_flat)
+                args = (work_flat[:, ids], local_t, deadlines_flat[ids], cap)
                 if relaxed:
-                    allocation = allocate_relaxed(*args, tau=self.tau, active_mask=active_flat[:, ids])
+                    allocation = allocate_relaxed(*args, tau=self.tau, active_mask=mask,
+                                                  max_cap=self.M if cap_override is not None else None)
                 else:
-                    allocation = allocate_hard(*args, active_mask=active_flat[:, ids])
+                    allocation = allocate_hard(*args, active_mask=mask)
                 q_flat = q_flat.index_copy(1, ids, allocation)
 
+            if switching:
+                if not joint:
+                    realloc_rem = torch.stack(delays, 1)
+                switch_end = t_flat + realloc_rem
+                if not relaxed:
+                    # Keep the planned reservations for EDF, but block actual service.
+                    prev_q = q_flat
+                    q_flat = q_flat.masked_fill(switch_end[:, job_bins] > t_flat, 0.)
+                switch_timer = switch_end.masked_fill(switch_end <= t_flat, torch.inf).amin(1)
             durations = predict_completion_duration(work_flat, q_flat).view(B, K, m)
             sub_ulp = torch.isfinite(durations) & ((t + durations) <= t) & ~frozen
             if sub_ulp.any():
@@ -256,6 +372,8 @@ class SchedulingBayesNet(SchedulerBase):
                 continue
             dt = durations.flatten(1).amin(-1).view(B, 1, 1)
             timer = all_timers.masked_fill(all_timers <= t_flat, torch.inf).amin(-1).view(B, 1, 1)
+            if switching:
+                timer = torch.minimum(timer, switch_timer.view(B, 1, 1))
             if collect_deadline_snapshots:
                 snap_timer = snap_timers.masked_fill(snap_timers <= t_flat, torch.inf).amin(-1)
                 timer = torch.minimum(timer, snap_timer.view(B, 1, 1))
@@ -266,6 +384,8 @@ class SchedulingBayesNet(SchedulerBase):
             finish = update_finish_time(finish, newly, next_t)
             done = done | newly
             work = update_remaining(work, q_flat.view_as(work), next_t - t).masked_fill(done, 0.)
+            if switching:
+                realloc_rem = (switch_end - next_t.squeeze(-1)).clamp_min(0)
             t = next_t
         else:
             raise RuntimeError("Exceeded the DAG release and completion event bound")
@@ -361,9 +481,9 @@ class SchedulingBayesNet(SchedulerBase):
 
     @torch.no_grad()
     def hard_metrics_multi_hp(self, inputs_seq, e_params, n_warm_up: int = 1,
-                              num_hp_eval: int = 2, n_drain: int = 1) -> dict:
+                              num_hp_eval: int = 2, n_drain: int = 1, **rollout_kwargs) -> dict:
         rollout = self.rollout_multi_hp(inputs_seq, e_params, n_warm_up, num_hp_eval, n_drain,
-                                        relaxed=False)
+                                        relaxed=False, **rollout_kwargs)
         latency = rollout["eval_sink_latencies"]
         late = latency - self.sink_deadlines
         return {"mean": latency.mean().item(),
@@ -373,15 +493,35 @@ class SchedulingBayesNet(SchedulerBase):
                 "miss_rate": (late > 0).to(self.dtype).mean().item(),
                 "mean_tardiness": late.relu().mean().item()}
 
+    def _fixed_assignment(self) -> Tensor:
+        bins = torch.empty(self.num_mids, dtype=torch.long)
+        for p, (_, ids) in enumerate(self.partitions):
+            bins[ids] = p
+        return bins
+
+    def _partition_result(self, bins, caps, param_mode="e_only", keys=None):
+        keys = range(len(caps)) if keys is None else keys
+        return dict(param_mode=param_mode, num_bins=len(caps),
+                    cap_map={str(k): c for k, c in zip(keys, caps)},
+                    task_partition={str(n): keys[p] for n, p in zip(self.op_nodes, bins)})
+
     def train_multi_hp(self, num_epochs: int = 40, lr: float = 0.1, batch_size: int = 8,
                        seed: int = 0, mode: str = "per_task", n_warm_up: int = 1,
                        num_hp_eval: int = 2, n_drain: int = 1, objective: str = "tardiness",
                        cvar_weight: float = 0.5, cvar_eta: float = 0.95, beta: float = 2.0,
                        mean_weight: float = 0.0, tau: float = 0.5, exact_inputs_seq=None,
-                       select_best: bool = True, verbose: bool = False) -> dict:
+                       select_best: bool = True, verbose: bool = False,
+                       param_mode: str = "e_only", use_swt_lat: bool = False,
+                       swt_lat_per_core: float | None = None, init_from_guided: bool = True,
+                       guided_logit_strength: float = 3., temp_start: float = 1.,
+                       temp_end: float = .25, entropy_weight: float = 0.) -> dict:
         """Train shared deadlines and compare hard schedules on the same evaluation window."""
         if objective not in ("tardiness", "cvar", "workload_debt"):
             raise ValueError("objective must be tardiness, cvar or workload_debt")
+        if param_mode not in ("e_only", "cap_e", "joint"):
+            raise ValueError("param_mode must be e_only, cap_e or joint")
+        if min(temp_start, temp_end) <= 0:
+            raise ValueError("Assignment temperatures must be positive")
         t0 = time.perf_counter()
         self._init_params(mode)
         self.tau = tau
@@ -389,17 +529,62 @@ class SchedulingBayesNet(SchedulerBase):
         window = (n_warm_up, num_hp_eval, n_drain)
         validation = (exact_inputs_seq if exact_inputs_seq is not None
                       else self.sample_multi_hp_inputs(K, batch_size, seed))
-        before = self.hard_metrics_multi_hp(validation, self.e_init, *window)
+        per_core = self.swt_lat_per_core if swt_lat_per_core is None else swt_lat_per_core
+        switch = dict(use_swt_lat=use_swt_lat, swt_lat_per_core=per_core)
+        P = len(self.partitions)
+        guided_bins = self._fixed_assignment()
+        guided = F.one_hot(guided_bins, P).to(self.dtype)
+        params = [self.u]
+        self.v = self.assign_logits = None
+        if param_mode != "e_only":
+            if P > self.M:
+                raise ValueError("Need at least one core per trainable partition")
+            v = self.e_init.new_zeros(P)
+            if init_from_guided:
+                fractions = (v.new_tensor(self.partition_caps) - 1) / max(1, self.M - P)
+                v = fractions.clamp_min(1e-3).log()
+            self.v = nn.Parameter(v)
+            params.append(self.v)
+        if param_mode == "joint":
+            logits = guided * guided_logit_strength
+            if not init_from_guided:
+                logits = torch.randn(guided.shape, generator=torch.Generator().manual_seed(seed),
+                                     dtype=self.dtype) * 1e-3
+            self.assign_logits = nn.Parameter(logits)
+            params.append(self.assign_logits)
+
+        def decode_partition(temp):
+            caps = None if self.v is None else 1 + (self.M - P) * self.v.softmax(0)
+            probs = None if self.assign_logits is None else (self.assign_logits / temp).softmax(-1)
+            return caps, probs
+
+        fixed = self._partition_result(guided_bins.tolist(), self.partition_caps, param_mode,
+                                       self.partition_ids)
+
+        @torch.no_grad()
+        def evaluate(e, baseline=False):
+            if baseline or self.v is None:
+                return self.hard_metrics_multi_hp(validation, e, *window, **switch), fixed
+            caps, probs = decode_partition(1.)
+            bins, sizes = legalize_partition(guided if probs is None else probs, caps, self.M)
+            metrics = self.hard_metrics_multi_hp(
+                validation, e, *window, cap_override=torch.tensor(sizes),
+                assign_probs=F.one_hot(torch.tensor(bins), len(sizes)), **switch)
+            return metrics, self._partition_result(bins, sizes, param_mode)
+
+        # Epoch zero must preserve the original deadlines and exact integer capacities.
+        before, best_partition = evaluate(self.e_init, baseline=True)
 
         def metric_key(m: dict) -> tuple[float, float, float, float]:
             return (m["miss_rate"], m["mean_tardiness"], m["p99"], m["worst"])
 
         best_e = self.e_init.detach().clone()
         best_metrics = before
-        best_key = metric_key(before)
+        if self.v is not None and (not init_from_guided or sum(self.partition_caps) != self.M):
+            best_metrics, best_partition = evaluate(best_e)
+        best_key = metric_key(best_metrics)
         best_epoch = 0
-        history_eval = [{"epoch": 0, **before}]
-        params = [self.u]
+        history_eval = [{"epoch": 0, **best_metrics}]
         nu = None
         if objective == "cvar" and cvar_weight > 0:
             nu = nn.Parameter(self.e_init.new_zeros(()))
@@ -410,8 +595,11 @@ class SchedulingBayesNet(SchedulerBase):
             inputs_seq = (exact_inputs_seq if exact_inputs_seq is not None
                           else self.sample_multi_hp_inputs(K, batch_size, seed + (epoch + 1) * K))
             optimizer.zero_grad()
+            temp = temp_start + (temp_end - temp_start) * epoch / max(1, num_epochs - 1)
+            caps, probs = decode_partition(temp)
             rollout = self.rollout_multi_hp(inputs_seq, None, *window, relaxed=True,
-                                            collect_deadline_snapshots=objective == "workload_debt")
+                                            collect_deadline_snapshots=objective == "workload_debt",
+                                            cap_override=caps, assign_probs=probs, **switch)
             if objective == "workload_debt":
                 snap = rollout["deadline_snapshots"]
                 loss = workload_debt_loss(snap["remaining"].flatten(1), snap["activated"].flatten(1),
@@ -422,6 +610,8 @@ class SchedulingBayesNet(SchedulerBase):
                     loss = self.loss(latency, beta, mean_weight, cvar_weight, cvar_eta, nu)
                 else:
                     loss = tardiness_loss(latency, self.sink_deadlines, beta, mean_weight)
+            if entropy_weight and probs is not None:
+                loss = loss - entropy_weight * (probs * probs.clamp_min(1e-12).log()).sum(-1).mean()
             if not torch.isfinite(loss):
                 raise FloatingPointError("Non-finite scheduling loss")
             if loss.requires_grad:
@@ -431,13 +621,14 @@ class SchedulingBayesNet(SchedulerBase):
             history.append(loss.item())
             if select_best and ((epoch + 1) % 10 == 0 or epoch + 1 == num_epochs):
                 cur_e = self.decode_parameters().detach()
-                cur_m = self.hard_metrics_multi_hp(validation, cur_e, *window)
+                cur_m, cur_partition = evaluate(cur_e)
                 history_eval.append({"epoch": epoch + 1, **cur_m})
                 cur_key = metric_key(cur_m)
                 if cur_key < best_key:
                     best_key = cur_key
                     best_e = cur_e.clone()
                     best_metrics = cur_m
+                    best_partition = cur_partition
                     best_epoch = epoch + 1
             if verbose:
                 print(f"epoch={epoch + 1} loss={history[-1]:.8g}")
@@ -447,11 +638,12 @@ class SchedulingBayesNet(SchedulerBase):
             after = best_metrics
         else:
             e = self.decode_parameters().detach()
-            after = self.hard_metrics_multi_hp(validation, e, *window)
+            after, best_partition = evaluate(e)
             best_epoch = num_epochs
             history_eval.append({"epoch": num_epochs, **after})
         self.result = {
             "history": history, "history_eval": history_eval, "best_epoch": best_epoch,
+            **best_partition,
             "mode": mode,
             "e_i": dict(zip(self.op_nodes, e.tolist())),
             "e_overrides": dict(zip(self.op_nodes, (e / self.time_scale).tolist())),
@@ -465,20 +657,37 @@ class SchedulingBayesNet(SchedulerBase):
                            num_hp_train=K, objective=objective,
                            cvar_weight=float(cvar_weight) if objective == "cvar" else 0.0,
                            cvar_eta=cvar_eta, beta=beta, mean_weight=mean_weight, tau=tau,
-                           select_best=select_best, best_epoch=best_epoch),
+                           select_best=select_best, best_epoch=best_epoch,
+                           task_partition=self.task_partition, use_swt_lat=use_swt_lat,
+                           swt_lat_per_core_s=per_core / self.time_scale if use_swt_lat else None,
+                           init_from_guided=init_from_guided, guided_logit_strength=guided_logit_strength,
+                           temp_start=temp_start, temp_end=temp_end, entropy_weight=entropy_weight),
         }
         return self.result
 
     def export_params(self, path: str | Path, result: dict | None = None) -> None:
         """Write native, offset-relative deadlines suitable for simulator replay."""
         data = self.result if result is None else result
-        keys = ("mode", "e_overrides", "metrics_before", "metrics_after", "config")
+        if "task_partition" not in data:
+            fixed = self._partition_result(self._fixed_assignment().tolist(), self.partition_caps,
+                                           keys=self.partition_ids)
+            data = {**fixed, **data}
+        keys = ("mode", "e_overrides", "metrics_before", "metrics_after", "config",
+                "param_mode", "num_bins", "cap_map", "task_partition")
         Path(path).write_text(json.dumps({k: data[k] for k in keys}, indent=2, allow_nan=False) + "\n")
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="Optimize reservation sub-deadlines")
-    parser.add_argument("--graph", required=True)
+    parser.add_argument("--graph")
+    parser.add_argument("--guided-spec", type=Path)
+    parser.add_argument("--param-mode", choices=["e_only", "cap_e", "joint"], default="e_only")
+    parser.add_argument("--use-swt-lat", action="store_true")
+    parser.add_argument("--swt-lat-per-core", type=float, help="Switching time per core in native units")
+    parser.add_argument("--no-init-from-guided", action="store_true")
+    parser.add_argument("--temp-start", type=float, default=1.)
+    parser.add_argument("--temp-end", type=float, default=.25)
+    parser.add_argument("--entropy-weight", type=float, default=0.)
     parser.add_argument("--out", required=True)
     parser.add_argument("--cores", type=int)
     parser.add_argument("--cap-map", type=json.loads, help="JSON object mapping partitions to capacities")
@@ -502,12 +711,15 @@ def main() -> None:
     parser.add_argument("--cvar-weight", type=float)
     parser.add_argument("--cvar-eta", type=float, default=0.95)
     args = parser.parse_args()
+    if not args.graph and not args.guided_spec:
+        parser.error("Provide --graph or --guided-spec")
     K = args.num_hp_train
     if K < 1:
         parser.error("--num-hp-train must be positive")
     window = (args.n_warm_up, args.num_hp_eval, args.n_drain)
     explicit_window = any(value is not None for value in window)
-    multi = K > 1 or args.objective == "workload_debt" or explicit_window
+    multi = (K > 1 or args.objective == "workload_debt" or explicit_window
+             or args.param_mode != "e_only" or args.use_swt_lat or args.guided_spec is not None)
     if explicit_window:
         window = tuple(default if value is None else value
                        for value, default in zip(window, (1, 2, 1)))
@@ -516,8 +728,18 @@ def main() -> None:
     else:
         window = (1, K - 2, 1) if K >= 3 else (0, K, 0)
 
-    net = SchedulingBayesNet(args.graph, args.cores, args.cap_map, args.time_scale,
-                             T_hp=args.T_hp, e_max_mode=args.e_max_mode)
+    setup = dict(time_scale=args.time_scale, T_hp=args.T_hp, e_max_mode=args.e_max_mode)
+    for key, value in (("graph", args.graph), ("M", args.cores), ("cap_map", args.cap_map),
+                       ("swt_lat_per_core", args.swt_lat_per_core)):
+        if value is not None:
+            setup[key] = value
+    if args.guided_spec:
+        net = SchedulingBayesNet.from_guided_spec(args.guided_spec, **setup)
+    else:
+        if args.use_swt_lat and args.swt_lat_per_core is None:
+            from modeling.hardware.reallocation.static_bound import StaticReallocationBound
+            setup["swt_lat_per_core"] = StaticReallocationBound().upper_bound(1)
+        net = SchedulingBayesNet(**setup)
     options = dict(num_epochs=args.epochs, lr=args.lr, batch_size=args.batch_size,
                    seed=args.seed, mode=args.mode, tau=args.tau, beta=args.beta, cvar_eta=args.cvar_eta)
     if args.mean_weight is not None:
@@ -527,6 +749,10 @@ def main() -> None:
     if multi:
         result = net.train_multi_hp(n_warm_up=window[0], num_hp_eval=window[1], n_drain=window[2],
                                     objective=args.objective, select_best=not args.no_select_best,
+                                    param_mode=args.param_mode, use_swt_lat=args.use_swt_lat,
+                                    init_from_guided=not args.no_init_from_guided,
+                                    temp_start=args.temp_start, temp_end=args.temp_end,
+                                    entropy_weight=args.entropy_weight,
                                     **options)
     else:
         result = net.train(**options)
