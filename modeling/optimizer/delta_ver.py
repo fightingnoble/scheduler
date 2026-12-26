@@ -17,6 +17,23 @@ from .ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
 from .scheduler_base import SchedulerBase
 
 
+_ASSIGN_MODES = ("soft", "det_st", "gumbel_st")
+
+
+def _assignment_matrix(assign_logits: Tensor, temp_s: float, assign_mode: str) -> Tensor:
+    """Return soft assignments or one-hot assignments with relaxed gradients."""
+    if assign_mode == "gumbel_st":
+        return pyro.distributions.RelaxedOneHotCategoricalStraightThrough(
+            temperature=assign_logits.new_tensor(temp_s), logits=assign_logits).rsample()
+    s_soft = F.softmax(assign_logits / temp_s, dim=-1)
+    if assign_mode == "soft":
+        return s_soft
+    if assign_mode == "det_st":
+        s_hard = F.one_hot(s_soft.argmax(-1), s_soft.shape[-1]).to(s_soft.dtype)
+        return s_hard - s_soft.detach() + s_soft
+    raise ValueError(f"Unknown assignment mode: {assign_mode}")
+
+
 @torch.no_grad()
 def legalize_partition(assign_probs: Tensor, cap_cont: Tensor, total_cores: int,
                        min_cores: int = 1) -> tuple[list[int], list[int]]:
@@ -308,6 +325,7 @@ class SchedulingBayesNet(SchedulerBase):
                 if ids.numel():
                     weights = assign_probs[ids % m].T
                     if switching:
+                        # Keep the exact union. Multiple certain arrivals saturate it.
                         trigger = 1 - (1 - weights * arrivals[:, None, ids]).prod(-1)
                         realloc_rem = realloc_rem + trigger * (per_core * caps)
                     local_t = t_flat + realloc_rem if switching else t_flat
@@ -315,8 +333,9 @@ class SchedulingBayesNet(SchedulerBase):
                     if switching:
                         mask = mask & (local_t <= t_flat).unsqueeze(-1)
                     allocation = allocate_relaxed(
-                        work_flat[:, None, ids] * weights, local_t.unsqueeze(-1),
-                        deadlines_flat[ids], caps, tau=self.tau, active_mask=mask, max_cap=self.M)
+                        work_flat[:, None, ids], local_t.unsqueeze(-1),
+                        deadlines_flat[ids], caps, tau=self.tau, active_mask=mask,
+                        max_cap=self.M, weights=weights)
                     q_flat = q_flat.index_copy(1, ids, allocation.sum(1))
             elif switching:
                 delays = list(realloc_rem.unbind(1))
@@ -514,18 +533,26 @@ class SchedulingBayesNet(SchedulerBase):
                        param_mode: str = "e_only", use_swt_lat: bool = False,
                        swt_lat_per_core: float | None = None, init_from_guided: bool = True,
                        guided_logit_strength: float = 3., temp_start: float = 1.,
-                       temp_end: float = .25, entropy_weight: float = 0.) -> dict:
-        """Train shared deadlines and compare hard schedules on the same evaluation window."""
+                       temp_end: float = .25, entropy_weight: float = 0.,
+                       assign_mode: str = "soft", merge_weight: float = 0.,
+                       exact_inputs=None) -> dict:
+        """Train on a shared window. A single exact_inputs batch repeats each HP."""
         if objective not in ("tardiness", "cvar", "workload_debt"):
             raise ValueError("objective must be tardiness, cvar or workload_debt")
         if param_mode not in ("e_only", "cap_e", "joint"):
             raise ValueError("param_mode must be e_only, cap_e or joint")
+        if assign_mode not in _ASSIGN_MODES:
+            raise ValueError(f"Unknown assignment mode: {assign_mode}")
         if min(temp_start, temp_end) <= 0:
             raise ValueError("Assignment temperatures must be positive")
         t0 = time.perf_counter()
         self._init_params(mode)
         self.tau = tau
         K = n_warm_up + num_hp_eval + n_drain
+        if exact_inputs is not None:
+            if exact_inputs_seq is not None:
+                raise ValueError("Provide only one of exact_inputs and exact_inputs_seq")
+            exact_inputs_seq = [exact_inputs] * K if isinstance(exact_inputs, Mapping) else exact_inputs
         window = (n_warm_up, num_hp_eval, n_drain)
         validation = (exact_inputs_seq if exact_inputs_seq is not None
                       else self.sample_multi_hp_inputs(K, batch_size, seed))
@@ -553,24 +580,31 @@ class SchedulingBayesNet(SchedulerBase):
             self.assign_logits = nn.Parameter(logits)
             params.append(self.assign_logits)
 
-        def decode_partition(temp):
+        def decode_partition(temp, assignment="soft"):
             caps = None if self.v is None else 1 + (self.M - P) * self.v.softmax(0)
-            probs = None if self.assign_logits is None else (self.assign_logits / temp).softmax(-1)
+            probs = None if self.assign_logits is None else _assignment_matrix(
+                self.assign_logits, temp, assignment)
             return caps, probs
 
         fixed = self._partition_result(guided_bins.tolist(), self.partition_caps, param_mode,
                                        self.partition_ids)
+        fixed["moved_ops"] = 0
 
         @torch.no_grad()
         def evaluate(e, baseline=False):
             if baseline or self.v is None:
                 return self.hard_metrics_multi_hp(validation, e, *window, **switch), fixed
+            # Evaluate the deterministic argmax and count moves before bin compaction.
             caps, probs = decode_partition(1.)
-            bins, sizes = legalize_partition(guided if probs is None else probs, caps, self.M)
+            probs = guided if probs is None else probs
+            moved_ops = (probs.argmax(-1) != guided_bins).sum().item()
+            bins, sizes = legalize_partition(probs, caps, self.M)
             metrics = self.hard_metrics_multi_hp(
                 validation, e, *window, cap_override=torch.tensor(sizes),
                 assign_probs=F.one_hot(torch.tensor(bins), len(sizes)), **switch)
-            return metrics, self._partition_result(bins, sizes, param_mode)
+            partition = self._partition_result(bins, sizes, param_mode)
+            partition["moved_ops"] = moved_ops
+            return metrics, partition
 
         # Epoch zero must preserve the original deadlines and exact integer capacities.
         before, best_partition = evaluate(self.e_init, baseline=True)
@@ -596,7 +630,13 @@ class SchedulingBayesNet(SchedulerBase):
                           else self.sample_multi_hp_inputs(K, batch_size, seed + (epoch + 1) * K))
             optimizer.zero_grad()
             temp = temp_start + (temp_end - temp_start) * epoch / max(1, num_epochs - 1)
-            caps, probs = decode_partition(temp)
+            if self.assign_logits is not None and assign_mode == "gumbel_st":
+                # Keep assignment draws reproducible and independent of input sampling.
+                with torch.random.fork_rng(devices=[]):
+                    torch.random.default_generator.manual_seed(seed + epoch)
+                    caps, probs = decode_partition(temp, assign_mode)
+            else:
+                caps, probs = decode_partition(temp, assign_mode)
             rollout = self.rollout_multi_hp(inputs_seq, None, *window, relaxed=True,
                                             collect_deadline_snapshots=objective == "workload_debt",
                                             cap_override=caps, assign_probs=probs, **switch)
@@ -610,8 +650,13 @@ class SchedulingBayesNet(SchedulerBase):
                     loss = self.loss(latency, beta, mean_weight, cvar_weight, cvar_eta, nu)
                 else:
                     loss = tardiness_loss(latency, self.sink_deadlines, beta, mean_weight)
-            if entropy_weight and probs is not None:
-                loss = loss - entropy_weight * (probs * probs.clamp_min(1e-12).log()).sum(-1).mean()
+            if self.assign_logits is not None and (entropy_weight or merge_weight > 0):
+                soft = probs if assign_mode == "soft" else F.softmax(self.assign_logits / temp, dim=-1)
+                if entropy_weight:
+                    loss = loss - entropy_weight * (soft * soft.clamp_min(1e-12).log()).sum(-1).mean()
+                if merge_weight > 0:
+                    active_bins = torch.sigmoid((soft.sum(0) - 0.5) / 0.2).sum()
+                    loss = loss + merge_weight * active_bins / max(1, P)
             if not torch.isfinite(loss):
                 raise FloatingPointError("Non-finite scheduling loss")
             if loss.requires_grad:
@@ -661,6 +706,8 @@ class SchedulingBayesNet(SchedulerBase):
                            task_partition=self.task_partition, use_swt_lat=use_swt_lat,
                            swt_lat_per_core_s=per_core / self.time_scale if use_swt_lat else None,
                            init_from_guided=init_from_guided, guided_logit_strength=guided_logit_strength,
+                           assign_mode=assign_mode, merge_weight=merge_weight,
+                           moved_ops=best_partition["moved_ops"],
                            temp_start=temp_start, temp_end=temp_end, entropy_weight=entropy_weight),
         }
         return self.result
@@ -685,6 +732,9 @@ def main() -> None:
     parser.add_argument("--use-swt-lat", action="store_true")
     parser.add_argument("--swt-lat-per-core", type=float, help="Switching time per core in native units")
     parser.add_argument("--no-init-from-guided", action="store_true")
+    parser.add_argument("--assign-mode", choices=_ASSIGN_MODES, default="soft")
+    parser.add_argument("--guided-logit-strength", type=float, default=3.)
+    parser.add_argument("--merge-weight", type=float, default=0.)
     parser.add_argument("--temp-start", type=float, default=1.)
     parser.add_argument("--temp-end", type=float, default=.25)
     parser.add_argument("--entropy-weight", type=float, default=0.)
@@ -751,6 +801,8 @@ def main() -> None:
                                     objective=args.objective, select_best=not args.no_select_best,
                                     param_mode=args.param_mode, use_swt_lat=args.use_swt_lat,
                                     init_from_guided=not args.no_init_from_guided,
+                                    assign_mode=args.assign_mode, merge_weight=args.merge_weight,
+                                    guided_logit_strength=args.guided_logit_strength,
                                     temp_start=args.temp_start, temp_end=args.temp_end,
                                     entropy_weight=args.entropy_weight,
                                     **options)

@@ -37,24 +37,26 @@ def allocate_hard(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int,
 def allocate_relaxed(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int | Tensor,
                      tau: float = 0.15, active_mask: Tensor | None = None,
                      is_source: Tensor | None = None, slack_eps: float = 1e-4,
-                     max_cap: int | None = None) -> Tensor:
-    """Sigmoid staircase with a C1 quadratic blend near capacity ties."""
+                     max_cap: int | None = None, weights: Tensor | None = None) -> Tensor:
+    """Apply optional assignment weights to staircase demand before EDF allocation."""
     if tau <= 0 or slack_eps <= 0:
         raise ValueError("tau and slack_eps must be positive")
     continuous = isinstance(cap, Tensor)
-    if not continuous and cap <= 0:
+    if not continuous and cap <= 0 and weights is None:
         return torch.zeros_like(w_rem)
     if max_cap is None:
         max_cap = math.ceil(cap.detach().max().item()) if continuous else cap
     x = w_rem / (e_i - t_curr).clamp_min(slack_eps)
     steps = torch.arange(1, max(1, int(max_cap)), device=x.device, dtype=x.dtype)
     demand = 1 + torch.sigmoid((x.unsqueeze(-1) - steps) / tau).sum(-1)
-    requests = _requests(w_rem, demand, active_mask, is_source)
+    # Keep active jobs differentiable even in bins with zero assignment weight.
+    base_requests = _requests(w_rem, demand, active_mask, is_source)
+    requests = base_requests if weights is None else base_requests * weights
     # A learned capacity also needs a smooth tie for the first request.
     width = min(tau, 0.5)
     if continuous:
         remaining = cap.to(device=x.device, dtype=x.dtype).clamp_min(0).expand_as(requests[..., 0])
-        if is_source is None:
+        if is_source is None and weights is None:
             # Positive requests are >= 1 and width <= 1/2. Only one prefix can
             # be in the blend, and the next positive request takes its residue.
             # Differencing smoothed prefixes avoids a Python loop over jobs.
@@ -73,7 +75,15 @@ def allocate_relaxed(w_rem: Tensor, t_curr: Tensor, e_i: Tensor, cap: int | Tens
         blend = req > 0 if continuous else (req > 0) & (remaining < cap)
         if is_source is not None:
             blend = blend & ~is_source[..., i]
-        q = torch.minimum(remaining, req) - torch.where(blend, correction, 0.)
+        q_cap = torch.minimum(remaining, req)
+        if weights is None:
+            q = q_cap - torch.where(blend, correction, 0.)
+        else:
+            # At req == 0 only a free bin should pass the request derivative.
+            free = remaining > 1e-9
+            q_raw = torch.where(free, q_cap, torch.zeros_like(req))
+            # Fractional requests can be smaller than the blend correction.
+            q = torch.where(free & blend, (q_raw - correction).clamp_min(0), q_raw)
         allocated.append(q)
         remaining = remaining - q
     return torch.stack(allocated, -1)

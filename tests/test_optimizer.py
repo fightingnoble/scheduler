@@ -26,8 +26,8 @@ except ModuleNotFoundError as exc:
             pytest.skip("Optimizer requires torch and pyro")
 else:
     from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
-    from modeling.optimizer.delta_ver import (SchedulingBayesNet, legalize_partition, tardiness_loss,
-                                              workload_debt_loss)
+    from modeling.optimizer.delta_ver import (SchedulingBayesNet, _assignment_matrix,
+                                              legalize_partition, tardiness_loss, workload_debt_loss)
     from modeling.optimizer.dist_custom import TruncatedNormal
     from modeling.optimizer.ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
                                         update_remaining)
@@ -342,6 +342,56 @@ def test_validate_sim_partition_mode_realloc_metrics() -> None:
     assert math.isclose(report["realloc_ratio"], report["realloc_total_ld"] /
                         (3 * 2 * graph.graph["T_hp"] * FLOPS_PER_CORE))
     assert "partition" not in graph.nodes["early"]
+
+
+def _overloaded_partition():
+    import networkx as nx
+
+    graph = nx.DiGraph(M=5, T_hp=10.)
+    graph.add_node("src", type="src", offset=0., duration=0.)
+    for name in ("A", "B"):
+        graph.add_node(name, type="op", offset=0., ert=0., flops=4. * FLOPS_PER_CORE, ddl=5.)
+        graph.add_node(name + "_sink", type="sink", offset=0., ddl=5.)
+        graph.add_edges_from([("src", name), (name, name + "_sink")])
+    net = SchedulingBayesNet(graph, cap_map={0: 1, 1: 4}, task_partition={"A": 0, "B": 0})
+    return net, net.sample_inputs(1, seed=0)
+
+
+def test_st_assignment_gradient_to_free_bin() -> None:
+    net, inputs = _overloaded_partition()
+    # At zero weight, even a residual inside the blend width passes full demand.
+    weights = net.e_init.new_zeros((2, 1), requires_grad=True)
+    residual = net.e_init.new_tensor([0., 0.02], requires_grad=True)
+    work = net.e_init.new_ones(1)
+    q = allocate_relaxed(work, 0., work, residual, max_cap=2, weights=weights)
+    dw, dc = torch.autograd.grad(q.sum(), (weights, residual))
+    assert not q.any() and not dc.any()
+    assert dw[:, 0].tolist() == [0., 1.5]  # 1 + sigmoid(0)
+
+    caps = net.e_init.new_tensor(net.partition_caps)
+    for mode in ("det_st", "gumbel_st"):
+        logits = net.e_init.new_tensor([[6., 0.], [6., 0.]], requires_grad=True)
+        with torch.random.fork_rng(devices=[]):
+            torch.random.default_generator.manual_seed(0)
+            probs = _assignment_matrix(logits, 1., mode)
+        assert ((probs == 0) | (probs == 1)).all() and (probs.sum(-1) == 1).all()
+        assert torch.equal(probs.argmax(-1), net._fixed_assignment())
+        rollout = net.rollout_multi_hp([inputs], net.e_init, 0, 1, 0, relaxed=True,
+                                        cap_override=caps, assign_probs=probs)
+        tardiness_loss(rollout["eval_sink_latencies"], net.sink_deadlines).backward()
+        grad = logits.grad
+        assert grad.isfinite().all()
+        idx = net.op_nodes.index("B")
+        assert grad[idx, 0] > 0 > grad[idx, 1], (mode, grad)
+
+
+def test_st_joint_actually_moves_op_and_cuts_miss() -> None:
+    net, inputs = _overloaded_partition()
+    result = net.train_multi_hp(param_mode="joint", assign_mode="det_st", guided_logit_strength=0.8,
+                                num_epochs=40, lr=0.1, exact_inputs=inputs,
+                                n_warm_up=0, num_hp_eval=1, n_drain=0)
+    assert result["config"]["moved_ops"] == result["moved_ops"] >= 1
+    assert result["metrics_after"]["miss_rate"] < result["metrics_before"]["miss_rate"]
 
 
 if __name__ == "__main__":
