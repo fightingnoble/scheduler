@@ -18,12 +18,11 @@ try:
 except ModuleNotFoundError as exc:
     if exc.name not in ("torch", "pyro") or __name__ == "__main__":
         raise
-    import pytest
+    from unittest import SkipTest
 
-    @pytest.fixture(autouse=True)
-    def require_optimizer(request):
-        if request.function is not test_validate_sim_partition_mode_realloc_metrics:
-            pytest.skip("Optimizer requires torch and pyro")
+    def setup_function(function):
+        if function is not test_validate_sim_partition_mode_realloc_metrics:
+            raise SkipTest("Optimizer requires torch and pyro")
 else:
     from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
     from modeling.optimizer.delta_ver import (SchedulingBayesNet, _assignment_matrix,
@@ -355,6 +354,63 @@ def _overloaded_partition():
         graph.add_edges_from([("src", name), (name, name + "_sink")])
     net = SchedulingBayesNet(graph, cap_map={0: 1, 1: 4}, task_partition={"A": 0, "B": 0})
     return net, net.sample_inputs(1, seed=0)
+
+
+def test_ontime_ert_release_does_not_trigger_switch() -> None:
+    import networkx as nx
+
+    def make_case(src_duration: float) -> SchedulingBayesNet:
+        graph = nx.DiGraph(M=2, T_hp=10.)
+        graph.add_node("src", type="src", offset=0., exp_comp_t=src_duration)
+        graph.add_node("A", type="op", offset=0., ert=2., flops=2. * FLOPS_PER_CORE, ddl=3.)
+        graph.add_node("sink", type="sink", offset=0., ddl=10.)
+        graph.add_edges_from([("src", "A"), ("A", "sink")])
+        return SchedulingBayesNet(graph, cap_map={0: 2}, task_partition={"A": 0}, swt_lat_per_core=0.5)
+
+    early = make_case(1.0)
+    r_early = early.rollout_multi_hp(early.sample_multi_hp_inputs(1, 1, seed=0),
+                                     early.e_init, 0, 1, 0, use_swt_lat=True)
+    # Predecessor finishes at 1.0 < ert=2.0 -> quiet admission, no 1.0 switch delay.
+    assert torch.allclose(r_early["finish_times"][:, 0, early.node_map["A"]],
+                          early.e_init.new_full((1,), 3.0))
+
+    late = make_case(2.5)
+    seq_late = late.sample_multi_hp_inputs(1, 1, seed=0)
+    r_late = late.rollout_multi_hp(seq_late, late.e_init, 0, 1, 0, use_swt_lat=True)
+    r_late_off = late.rollout_multi_hp(seq_late, late.e_init, 0, 1, 0, use_swt_lat=False)
+    # Predecessor finishes at 2.5 >= ert=2.0 -> triggers 2*0.5=1.0 switch delay before 1.0 exec.
+    assert torch.allclose(r_late_off["finish_times"][:, 0, late.node_map["A"]],
+                          late.e_init.new_full((1,), 3.5))
+    assert torch.allclose(r_late["finish_times"][:, 0, late.node_map["A"]],
+                          late.e_init.new_full((1,), 4.5))
+
+
+def test_cap_only_preserves_e_init_and_improves_caps() -> None:
+    net, inputs = _overloaded_partition()
+    result = net.train_multi_hp(param_mode="cap_only", num_epochs=40, lr=0.1,
+                                exact_inputs=inputs, n_warm_up=0, num_hp_eval=1, n_drain=0)
+    assert result["param_mode"] == "cap_only" and result["moved_ops"] == 0
+    assert net.u.grad is None and net.assign_logits is None
+    assert net.v.grad is not None and net.v.grad.isfinite().all()
+    assert result["e_i"] == dict(zip(net.op_nodes, net.e_init.tolist()))
+    assert result["e_overrides"] == dict(zip(net.op_nodes, (net.e_init / net.time_scale).tolist()))
+    assert result["cap_map"]["0"] > net.partition_caps[0]
+    assert sum(result["cap_map"].values()) == net.M
+    assert all(isinstance(c, int) and c > 0 for c in result["cap_map"].values())
+    assert result["metrics_after"]["miss_rate"] < result["metrics_before"]["miss_rate"]
+
+
+def test_local_search_partition_moves_congested_op() -> None:
+    net, inputs = _overloaded_partition()
+    result = net.local_search_partition(rounds=2, top_k=4, refit_epochs=0,
+                                        exact_inputs_seq=[inputs], n_warm_up=0, num_hp_eval=1, n_drain=0)
+    assert result["moved_ops"] >= 1
+    assert result["metrics_before"]["miss_rate"] > 0.0
+    assert result["metrics_after"]["miss_rate"] == 0.0
+    assert len(result["search_trace"]) >= 1
+    first = result["search_trace"][0]
+    assert first["accepted"] is True and first["chosen_move"]["delta_g"] < 0
+    assert sum(result["cap_map"].values()) == net.M
 
 
 def test_st_assignment_gradient_to_free_bin() -> None:

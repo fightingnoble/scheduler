@@ -18,6 +18,12 @@ from .scheduler_base import SchedulerBase
 
 
 _ASSIGN_MODES = ("soft", "det_st", "gumbel_st")
+_PARAM_MODES = ("e_only", "cap_only", "cap_e", "joint")
+_OBJECTIVES = ("tardiness", "cvar", "workload_debt")
+
+
+def _metric_key(m: Mapping) -> tuple[float, float, float, float]:
+    return (m["miss_rate"], m["mean_tardiness"], m["p99"], m["worst"])
 
 
 def _assignment_matrix(assign_logits: Tensor, temp_s: float, assign_mode: str) -> Tensor:
@@ -49,15 +55,19 @@ def legalize_partition(assign_probs: Tensor, cap_cont: Tensor, total_cores: int,
         return hard, [total_cores]
     if min_cores < 1 or count * min_cores > total_cores:
         min_cores = 1
-    budget = total_cores - count * min_cores
-    weights = cap_cont[occupied].double().clamp_min(0)
+    return hard, _apportion_caps(cap_cont[occupied], total_cores, min_cores)
+
+
+def _apportion_caps(weights: Tensor, total_cores: int, min_cores: int = 1) -> list[int]:
+    budget = total_cores - len(weights) * min_cores
+    weights = weights.double().clamp_min(0)
     if not weights.sum():
         weights = torch.ones_like(weights)
     quota = budget * weights / weights.sum()
     whole = quota.floor().long()
     order = (quota - whole).argsort(descending=True, stable=True)
     whole[order[:budget - int(whole.sum())]] += 1
-    return hard, (whole + min_cores).tolist()
+    return (whole + min_cores).tolist()
 
 
 def tardiness_loss(sink_latencies: Tensor, sink_deadlines: Tensor, beta: float = 0.5,
@@ -317,7 +327,18 @@ class SchedulingBayesNet(SchedulerBase):
             work_flat, active_flat = work.flatten(1), active.flatten(1)
             q_flat = torch.zeros_like(work_flat)
             if switching:
-                arrivals = active_flat & ~prev_active & ~frozen.squeeze(-1)
+                newly_active = active_flat & ~prev_active & ~frozen.squeeze(-1)
+                if newly_active.any():
+                    times_all = torch.cat((src_abs, finish), -1)
+                    pred_t = times_all[:, :, None, :].masked_fill(
+                        adj_op[None, None, :, :] == 0, -torch.inf).amax(-1)
+                    pred_t = torch.where(in_deg_op[None, None, :] == 0,
+                                         hp_start[None, :, None].expand_as(pred_t), pred_t)
+                    # Match approach_sim (policy="reserv"): on-time ert releases do not trigger "R".
+                    arrivals = newly_active & (
+                        pred_t.flatten(1) >= release.flatten()[None, :] - 1e-12 * self.time_scale)
+                else:
+                    arrivals = newly_active
                 prev_active = active_flat
             if joint:
                 # Share the EDF order and staircase across bins: [batch, bin, active job].
@@ -524,6 +545,17 @@ class SchedulingBayesNet(SchedulerBase):
                     cap_map={str(k): c for k, c in zip(keys, caps)},
                     task_partition={str(n): keys[p] for n, p in zip(self.op_nodes, bins)})
 
+    def _multi_hp_loss(self, rollout: Mapping, objective: str, beta: float, mean_weight: float,
+                       cvar_weight: float = 0.5, cvar_eta: float = 0.95, nu: Tensor | None = None) -> Tensor:
+        if objective == "workload_debt":
+            snap = rollout["deadline_snapshots"]
+            return workload_debt_loss(snap["remaining"].flatten(1), snap["activated"].flatten(1),
+                                      snap["workload"].flatten(1))
+        latency = rollout["eval_sink_latencies"].reshape(-1, self.num_sink)
+        if objective == "cvar":
+            return self.loss(latency, beta, mean_weight, cvar_weight, cvar_eta, nu)
+        return tardiness_loss(latency, self.sink_deadlines, beta, mean_weight)
+
     def train_multi_hp(self, num_epochs: int = 40, lr: float = 0.1, batch_size: int = 8,
                        seed: int = 0, mode: str = "per_task", n_warm_up: int = 1,
                        num_hp_eval: int = 2, n_drain: int = 1, objective: str = "tardiness",
@@ -537,10 +569,10 @@ class SchedulingBayesNet(SchedulerBase):
                        assign_mode: str = "soft", merge_weight: float = 0.,
                        exact_inputs=None) -> dict:
         """Train on a shared window. A single exact_inputs batch repeats each HP."""
-        if objective not in ("tardiness", "cvar", "workload_debt"):
+        if objective not in _OBJECTIVES:
             raise ValueError("objective must be tardiness, cvar or workload_debt")
-        if param_mode not in ("e_only", "cap_e", "joint"):
-            raise ValueError("param_mode must be e_only, cap_e or joint")
+        if param_mode not in _PARAM_MODES:
+            raise ValueError("param_mode must be e_only, cap_only, cap_e or joint")
         if assign_mode not in _ASSIGN_MODES:
             raise ValueError(f"Unknown assignment mode: {assign_mode}")
         if min(temp_start, temp_end) <= 0:
@@ -561,7 +593,8 @@ class SchedulingBayesNet(SchedulerBase):
         P = len(self.partitions)
         guided_bins = self._fixed_assignment()
         guided = F.one_hot(guided_bins, P).to(self.dtype)
-        params = [self.u]
+        fixed_e = self.e_init if param_mode == "cap_only" else None
+        params = [] if fixed_e is not None else [self.u]
         self.v = self.assign_logits = None
         if param_mode != "e_only":
             if P > self.M:
@@ -596,31 +629,36 @@ class SchedulingBayesNet(SchedulerBase):
                 return self.hard_metrics_multi_hp(validation, e, *window, **switch), fixed
             # Evaluate the deterministic argmax and count moves before bin compaction.
             caps, probs = decode_partition(1.)
+            if fixed_e is not None:
+                # Keep even idle Guided bins. Only the budget above one core per bin is learned.
+                sizes = _apportion_caps(caps - 1, self.M)
+                metrics = self.hard_metrics_multi_hp(validation, e, *window,
+                                                     cap_override=torch.tensor(sizes), **switch)
+                return metrics, {**fixed, "cap_map": dict(zip(fixed["cap_map"], sizes))}
             probs = guided if probs is None else probs
-            moved_ops = (probs.argmax(-1) != guided_bins).sum().item()
+            raw_bins = probs.argmax(-1)
+            moved_ops = (raw_bins != guided_bins).sum().item()
             bins, sizes = legalize_partition(probs, caps, self.M)
             metrics = self.hard_metrics_multi_hp(
                 validation, e, *window, cap_override=torch.tensor(sizes),
                 assign_probs=F.one_hot(torch.tensor(bins), len(sizes)), **switch)
-            partition = self._partition_result(bins, sizes, param_mode)
+            keys = [self.partition_ids[p] for p in raw_bins.unique(sorted=True).tolist()]
+            partition = self._partition_result(bins, sizes, param_mode, keys)
             partition["moved_ops"] = moved_ops
             return metrics, partition
 
         # Epoch zero must preserve the original deadlines and exact integer capacities.
         before, best_partition = evaluate(self.e_init, baseline=True)
 
-        def metric_key(m: dict) -> tuple[float, float, float, float]:
-            return (m["miss_rate"], m["mean_tardiness"], m["p99"], m["worst"])
-
         best_e = self.e_init.detach().clone()
         best_metrics = before
         if self.v is not None and (not init_from_guided or sum(self.partition_caps) != self.M):
-            best_metrics, best_partition = evaluate(best_e)
-        best_key = metric_key(best_metrics)
+            best_metrics, best_partition = evaluate(self.e_init)
+        best_key = _metric_key(best_metrics)
         best_epoch = 0
         history_eval = [{"epoch": 0, **best_metrics}]
         nu = None
-        if objective == "cvar" and cvar_weight > 0:
+        if objective == "cvar" and cvar_weight > 0 and fixed_e is None:
             nu = nn.Parameter(self.e_init.new_zeros(()))
             params.append(nu)
         optimizer = torch.optim.Adam(params, lr=lr)
@@ -637,19 +675,10 @@ class SchedulingBayesNet(SchedulerBase):
                     caps, probs = decode_partition(temp, assign_mode)
             else:
                 caps, probs = decode_partition(temp, assign_mode)
-            rollout = self.rollout_multi_hp(inputs_seq, None, *window, relaxed=True,
+            rollout = self.rollout_multi_hp(inputs_seq, fixed_e, *window, relaxed=True,
                                             collect_deadline_snapshots=objective == "workload_debt",
                                             cap_override=caps, assign_probs=probs, **switch)
-            if objective == "workload_debt":
-                snap = rollout["deadline_snapshots"]
-                loss = workload_debt_loss(snap["remaining"].flatten(1), snap["activated"].flatten(1),
-                                          snap["workload"].flatten(1))
-            else:
-                latency = rollout["eval_sink_latencies"].reshape(-1, self.num_sink)
-                if objective == "cvar":
-                    loss = self.loss(latency, beta, mean_weight, cvar_weight, cvar_eta, nu)
-                else:
-                    loss = tardiness_loss(latency, self.sink_deadlines, beta, mean_weight)
+            loss = self._multi_hp_loss(rollout, objective, beta, mean_weight, cvar_weight, cvar_eta, nu)
             if self.assign_logits is not None and (entropy_weight or merge_weight > 0):
                 soft = probs if assign_mode == "soft" else F.softmax(self.assign_logits / temp, dim=-1)
                 if entropy_weight:
@@ -665,13 +694,14 @@ class SchedulingBayesNet(SchedulerBase):
                 optimizer.step()
             history.append(loss.item())
             if select_best and ((epoch + 1) % 10 == 0 or epoch + 1 == num_epochs):
-                cur_e = self.decode_parameters().detach()
+                cur_e = fixed_e if fixed_e is not None else self.decode_parameters().detach()
                 cur_m, cur_partition = evaluate(cur_e)
                 history_eval.append({"epoch": epoch + 1, **cur_m})
-                cur_key = metric_key(cur_m)
+                cur_key = _metric_key(cur_m)
                 if cur_key < best_key:
                     best_key = cur_key
-                    best_e = cur_e.clone()
+                    if fixed_e is None:
+                        best_e = cur_e.clone()
                     best_metrics = cur_m
                     best_partition = cur_partition
                     best_epoch = epoch + 1
@@ -682,7 +712,7 @@ class SchedulingBayesNet(SchedulerBase):
             e = best_e
             after = best_metrics
         else:
-            e = self.decode_parameters().detach()
+            e = fixed_e if fixed_e is not None else self.decode_parameters().detach()
             after, best_partition = evaluate(e)
             best_epoch = num_epochs
             history_eval.append({"epoch": num_epochs, **after})
@@ -712,6 +742,192 @@ class SchedulingBayesNet(SchedulerBase):
         }
         return self.result
 
+    def local_search_partition(
+        self,
+        init_result: Mapping | None = None,
+        rounds: int = 3,
+        top_k: int = 6,
+        refit_epochs: int = 15,
+        refit_lr: float = 0.05,
+        refit_mode: str = "cap_e",
+        batch_size: int = 8,
+        seed: int = 0,
+        n_warm_up: int = 1,
+        num_hp_eval: int = 2,
+        n_drain: int = 1,
+        objective: str = "tardiness",
+        beta: float = 2.0,
+        mean_weight: float = 0.0,
+        tau: float = 0.5,
+        use_swt_lat: bool = False,
+        swt_lat_per_core: float | None = None,
+        exact_inputs_seq=None,
+        verbose: bool = False,
+    ) -> dict:
+        """Rank single-operator moves by relaxed gradients and accept strict hard improvements."""
+        if refit_mode not in ("cap_only", "cap_e"):
+            raise ValueError("refit_mode must be cap_only or cap_e")
+        if rounds < 1 or top_k < 1 or refit_epochs < 0:
+            raise ValueError("rounds and top_k must be positive and refit_epochs nonnegative")
+        if objective not in _OBJECTIVES:
+            raise ValueError("objective must be tardiness, cvar or workload_debt")
+        t0 = time.perf_counter()
+        window = (n_warm_up, num_hp_eval, n_drain)
+        validation = (exact_inputs_seq if exact_inputs_seq is not None
+                      else self.sample_multi_hp_inputs(sum(window), batch_size, seed))
+        per_core = self.swt_lat_per_core if swt_lat_per_core is None else swt_lat_per_core
+        switch = dict(use_swt_lat=use_swt_lat, swt_lat_per_core=per_core)
+
+        def deadlines(data: Mapping | None) -> Tensor:
+            if data is None or ("e_i" not in data and "e_overrides" not in data):
+                return self.e_init.detach().clone()
+            values = data["e_i"] if "e_i" in data else data["e_overrides"]
+            e = self.e_init.new_tensor([values[n] if n in values else values[str(n)]
+                                        for n in self.op_nodes])
+            return e if "e_i" in data else e * self.time_scale
+
+        def bin_indices(labels: list[int], keys: list[int]) -> Tensor:
+            columns = {k: p for p, k in enumerate(keys)}
+            return torch.tensor([columns[k] for k in labels], dtype=torch.long)
+
+        def evaluate(bins: Tensor, caps: list[int], e: Tensor) -> dict:
+            return self.hard_metrics_multi_hp(
+                validation, e, *window, assign_probs=F.one_hot(bins, len(caps)),
+                cap_override=torch.tensor(caps), **switch)
+
+        def refit(labels: list[int], keys: list[int], caps: list[int], e: Tensor, fit_seed: int) -> dict:
+            # NetworkX copies node attributes independently without deep-copying their payloads.
+            graph = self.graph.copy()
+            for node, label in zip(self.op_nodes, labels):
+                graph.nodes[node]["partition"] = label
+            inner = SchedulingBayesNet(
+                graph, M=self.M, cap_map={str(k): c for k, c in zip(keys, caps)},
+                time_scale=self.time_scale, dtype=self.dtype, mode=self.mode, tau=tau,
+                T_hp=self.T_hp / self.time_scale, e_max_mode=self.e_max_mode,
+                swt_lat_per_core=per_core / self.time_scale)
+            inner.e_init = (self.e_init if refit_mode == "cap_only" else e).detach().clone()
+            return inner.train_multi_hp(
+                num_epochs=refit_epochs, lr=refit_lr, batch_size=batch_size,
+                seed=fit_seed, mode=self.mode, n_warm_up=n_warm_up,
+                num_hp_eval=num_hp_eval, n_drain=n_drain, objective=objective, beta=beta,
+                mean_weight=mean_weight, tau=tau, exact_inputs_seq=validation,
+                select_best=True, param_mode=refit_mode, init_from_guided=True, **switch)
+
+        # Tensor columns are compact. External partition IDs survive column removal.
+        cur_bins = self._fixed_assignment()
+        orig_labels = [self.partition_ids[p] for p in cur_bins.tolist()]
+        cur_labels = orig_labels.copy()
+        cur_keys = list(self.partition_ids)
+        cur_caps = list(self.partition_caps)
+        cur_e = deadlines(init_result)
+        if init_result is not None:
+            cur_labels = [int(init_result["task_partition"][str(n)]) for n in self.op_nodes]
+            cap_map = {int(k): int(c) for k, c in init_result["cap_map"].items()}
+            cur_keys = sorted(set(cur_labels))
+            cur_bins = bin_indices(cur_labels, cur_keys)
+            cur_caps = [cap_map[k] for k in cur_keys]
+            # A fixed assignment can include idle bins with reserved cores.
+            if len(cap_map) > len(cur_keys) and sum(cap_map.values()) == self.M:
+                cur_caps = _apportion_caps(self.e_init.new_tensor(cur_caps), self.M)
+        if sum(cur_caps) != self.M or any(c < 1 for c in cur_caps):
+            raise ValueError("Partition capacities must be positive and sum to M")
+
+        moved_ops = sum(a != b for a, b in zip(cur_labels, orig_labels))
+        initial_metrics = best_metrics = evaluate(cur_bins, cur_caps, cur_e)
+        best_key = _metric_key(best_metrics)
+        search_trace = []
+        for r in range(1, rounds + 1):
+            if best_key[:2] == (0., 0.) or len(cur_keys) < 2:
+                break
+            P = len(cur_keys)
+            assign_w = F.one_hot(cur_bins, P).to(self.dtype).detach().requires_grad_(True)
+            caps_t = self.e_init.new_tensor(cur_caps)
+            old_tau = self.tau
+            try:
+                self.tau = tau
+                rollout = self.rollout_multi_hp(
+                    validation, cur_e, *window, relaxed=True, cap_override=caps_t,
+                    assign_probs=assign_w, collect_deadline_snapshots=objective == "workload_debt",
+                    **switch)
+            finally:
+                self.tau = old_tau
+            loss = self._multi_hp_loss(rollout, objective, beta, mean_weight)
+            if not loss.requires_grad or not torch.isfinite(loss):
+                break
+            loss.backward()
+            grad = assign_w.grad
+            if grad is None or not grad.isfinite().all():
+                break
+            # The source has zero delta, so a negative minimum always changes bins.
+            deltas, dsts = (grad - grad.gather(1, cur_bins[:, None])).min(dim=1)
+            candidates = sorted((delta, i, int(cur_bins[i]), int(dsts[i]))
+                                for i, delta in enumerate(deltas.tolist()) if delta < 0)[:top_k]
+            best_cand = None
+            for idx, (delta, i, src, dst) in enumerate(candidates):
+                labels = cur_labels.copy()
+                labels[i] = cur_keys[dst]
+                bins = cur_bins.clone()
+                bins[i] = dst
+                keys, caps = cur_keys.copy(), cur_caps.copy()
+                if cur_keys[src] not in labels:
+                    occupied = set(labels)
+                    keys = [k for k in cur_keys if k in occupied]
+                    compact, caps = legalize_partition(F.one_hot(bins, P).to(self.dtype), caps_t, self.M)
+                    bins = torch.tensor(compact, dtype=torch.long)
+
+                metrics, e, source = evaluate(bins, caps, cur_e), cur_e, "direct"
+                if refit_epochs:
+                    fitted = refit(labels, keys, caps, cur_e, seed + r * 100 + idx)
+                    if _metric_key(fitted["metrics_after"]) < _metric_key(metrics):
+                        metrics, e, source = fitted["metrics_after"], deadlines(fitted), "refit"
+                        # A capacity/deadline refit can compact other previously idle bins.
+                        keys = [int(k) for k in fitted["cap_map"]]
+                        caps = list(fitted["cap_map"].values())
+                        bins = bin_indices(labels, keys)
+
+                key = _metric_key(metrics)
+                if best_cand is None or key < best_cand[0]:
+                    move = dict(op=self.op_nodes[i], src=cur_keys[src], dst=cur_keys[dst], delta_g=delta)
+                    best_cand = (key, move, source, metrics, (labels, keys, bins, caps, e))
+
+            if best_cand is None:
+                break
+            key, move, source, metrics, best_state = best_cand
+            accepted = key < best_key
+            entry = dict(round=r, accepted=accepted, tested_count=len(candidates),
+                         metrics_before=best_metrics, source=source)
+            search_trace.append(entry)
+            if verbose:
+                print(f"round={r} tested={len(candidates)} accepted={accepted} move={move}")
+            if not accepted:
+                entry["best_candidate"] = {**move, "metrics": metrics}
+                break
+            cur_labels, cur_keys, cur_bins, cur_caps, cur_e = best_state
+            best_key, best_metrics = key, metrics
+            moved_ops = sum(a != b for a, b in zip(cur_labels, orig_labels))
+            entry.update(chosen_move=move, metrics_after=best_metrics, caps=cur_caps,
+                         num_bins=len(cur_caps), moved_ops=moved_ops)
+
+        result = {
+            **self._partition_result(cur_bins.tolist(), cur_caps, f"ls_{refit_mode}", cur_keys),
+            "mode": self.mode, "moved_ops": moved_ops,
+            "e_i": dict(zip(self.op_nodes, cur_e.tolist())),
+            "e_overrides": dict(zip(self.op_nodes, (cur_e / self.time_scale).tolist())),
+            "metrics_before": initial_metrics, "metrics_after": best_metrics,
+            "search_trace": search_trace, "rounds_accepted": sum(row["accepted"] for row in search_trace),
+            "wall_time_s": time.perf_counter() - t0,
+            "config": dict(graph_path=self.graph_path, M=self.M, time_scale=self.time_scale,
+                           T_hp=self.T_hp / self.time_scale, e_max_mode=self.e_max_mode,
+                           rounds=rounds, top_k=top_k, refit_epochs=refit_epochs, refit_lr=refit_lr,
+                           refit_mode=refit_mode, seed=seed, batch_size=validation[0]["op_workload"].shape[0],
+                           n_warm_up=n_warm_up, num_hp_eval=num_hp_eval, n_drain=n_drain,
+                           objective=objective, beta=beta, mean_weight=mean_weight, tau=tau,
+                           use_swt_lat=use_swt_lat,
+                           swt_lat_per_core_s=per_core / self.time_scale if use_swt_lat else None),
+        }
+        self.result = result
+        return result
+
     def export_params(self, path: str | Path, result: dict | None = None) -> None:
         """Write native, offset-relative deadlines suitable for simulator replay."""
         data = self.result if result is None else result
@@ -721,6 +937,7 @@ class SchedulingBayesNet(SchedulerBase):
             data = {**fixed, **data}
         keys = ("mode", "e_overrides", "metrics_before", "metrics_after", "config",
                 "param_mode", "num_bins", "cap_map", "task_partition")
+        keys += tuple(k for k in ("moved_ops", "search_trace") if k in data)
         Path(path).write_text(json.dumps({k: data[k] for k in keys}, indent=2, allow_nan=False) + "\n")
 
 
@@ -728,7 +945,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Optimize reservation sub-deadlines")
     parser.add_argument("--graph")
     parser.add_argument("--guided-spec", type=Path)
-    parser.add_argument("--param-mode", choices=["e_only", "cap_e", "joint"], default="e_only")
+    parser.add_argument("--param-mode", choices=_PARAM_MODES, default="e_only")
+    parser.add_argument("--local-search-rounds", type=int, default=0)
+    parser.add_argument("--local-search-top-k", type=int, default=6)
+    parser.add_argument("--local-search-refit-epochs", type=int, default=15)
+    parser.add_argument("--local-search-refit-lr", type=float, default=0.05)
+    parser.add_argument("--local-search-refit-mode", choices=["cap_only", "cap_e"])
     parser.add_argument("--use-swt-lat", action="store_true")
     parser.add_argument("--swt-lat-per-core", type=float, help="Switching time per core in native units")
     parser.add_argument("--no-init-from-guided", action="store_true")
@@ -747,7 +969,7 @@ def main() -> None:
     parser.add_argument("--n-warm-up", type=int)
     parser.add_argument("--num-hp-eval", type=int)
     parser.add_argument("--n-drain", type=int)
-    parser.add_argument("--objective", choices=["tardiness", "cvar", "workload_debt"], default="tardiness")
+    parser.add_argument("--objective", choices=_OBJECTIVES, default="tardiness")
     parser.add_argument("--mode", choices=["per_task", "scale"], default="per_task")
     parser.add_argument("--e-max-mode", choices=["ddl", "sink_ddl"], default="ddl")
     parser.add_argument("--no-select-best", action="store_true")
@@ -768,7 +990,8 @@ def main() -> None:
         parser.error("--num-hp-train must be positive")
     window = (args.n_warm_up, args.num_hp_eval, args.n_drain)
     explicit_window = any(value is not None for value in window)
-    multi = (K > 1 or args.objective == "workload_debt" or explicit_window
+    search = args.local_search_rounds > 0
+    multi = (search or K > 1 or args.objective == "workload_debt" or explicit_window
              or args.param_mode != "e_only" or args.use_swt_lat or args.guided_spec is not None)
     if explicit_window:
         window = tuple(default if value is None else value
@@ -778,7 +1001,7 @@ def main() -> None:
     else:
         window = (1, K - 2, 1) if K >= 3 else (0, K, 0)
 
-    setup = dict(time_scale=args.time_scale, T_hp=args.T_hp, e_max_mode=args.e_max_mode)
+    setup = dict(time_scale=args.time_scale, T_hp=args.T_hp, e_max_mode=args.e_max_mode, mode=args.mode)
     for key, value in (("graph", args.graph), ("M", args.cores), ("cap_map", args.cap_map),
                        ("swt_lat_per_core", args.swt_lat_per_core)):
         if value is not None:
@@ -790,26 +1013,36 @@ def main() -> None:
             from modeling.hardware.reallocation.static_bound import StaticReallocationBound
             setup["swt_lat_per_core"] = StaticReallocationBound().upper_bound(1)
         net = SchedulingBayesNet(**setup)
-    options = dict(num_epochs=args.epochs, lr=args.lr, batch_size=args.batch_size,
-                   seed=args.seed, mode=args.mode, tau=args.tau, beta=args.beta, cvar_eta=args.cvar_eta)
+    shared = dict(batch_size=args.batch_size, seed=args.seed, tau=args.tau, beta=args.beta)
     if args.mean_weight is not None:
-        options["mean_weight"] = args.mean_weight
+        shared["mean_weight"] = args.mean_weight
+    options = dict(num_epochs=args.epochs, lr=args.lr, mode=args.mode, cvar_eta=args.cvar_eta)
     if args.cvar_weight is not None:
         options["cvar_weight"] = args.cvar_weight
     if multi:
-        result = net.train_multi_hp(n_warm_up=window[0], num_hp_eval=window[1], n_drain=window[2],
-                                    objective=args.objective, select_best=not args.no_select_best,
-                                    param_mode=args.param_mode, use_swt_lat=args.use_swt_lat,
+        shared.update(n_warm_up=window[0], num_hp_eval=window[1], n_drain=window[2],
+                      objective=args.objective, use_swt_lat=args.use_swt_lat)
+    if search and args.epochs == 0:
+        result = None
+    elif multi:
+        result = net.train_multi_hp(select_best=not args.no_select_best, param_mode=args.param_mode,
                                     init_from_guided=not args.no_init_from_guided,
                                     assign_mode=args.assign_mode, merge_weight=args.merge_weight,
                                     guided_logit_strength=args.guided_logit_strength,
                                     temp_start=args.temp_start, temp_end=args.temp_end,
                                     entropy_weight=args.entropy_weight,
-                                    **options)
+                                    **shared, **options)
     else:
-        result = net.train(**options)
+        result = net.train(**shared, **options)
+    if search:
+        default_refit = "cap_only" if args.param_mode == "cap_only" else "cap_e"
+        result = net.local_search_partition(
+            init_result=result, rounds=args.local_search_rounds, top_k=args.local_search_top_k,
+            refit_epochs=args.local_search_refit_epochs, refit_lr=args.local_search_refit_lr,
+            refit_mode=args.local_search_refit_mode or default_refit, **shared)
     net.export_params(args.out)
-    keys = ("metrics_before", "metrics_after", "best_epoch", "wall_time_s")
+    keys = ("metrics_before", "metrics_after", "best_epoch", "wall_time_s",
+            "moved_ops", "num_bins", "rounds_accepted")
     print(json.dumps({k: result[k] for k in keys if k in result}, indent=2))
 
 
