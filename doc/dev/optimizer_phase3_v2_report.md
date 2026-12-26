@@ -545,6 +545,7 @@ OMP_NUM_THREADS=4 "$TPY" -m modeling.optimizer.delta_ver \
 
 ### 6.4 关联文档
 
+- [Phase 3 v3 实验报告](./optimizer_phase3_v3_report.md) — 论文硬件规模下的切换时延核查、仅调容量对照与分区局部搜索。
 - [Phase 3 v1：Guided 与梯度优化对照](./optimizer_phase3_guided_vs_grad.md) — `cap_e`、`joint_warm` 与 `joint_scratch` 的历史基线。
 - [Phase 2 实验报告](./optimizer_phase2_report.md) — 前一阶段的实验设计与结果。
 - [Optimizer 设计修正](./optimizer_design_corrections.md) — 优化器设计与修正背景。
