@@ -445,6 +445,7 @@ done
 
 ### 6.4 关联文档
 
+- [Phase 3 v4 违约概率目标、尾时延约束与算子交换实验](./optimizer_phase3_v4_report.md)
 - [Phase 3 v2 直通估计与切换时延扫描](./optimizer_phase3_v2_report.md)
 - [Phase 3 v1 Guided 与梯度优化对照](./optimizer_phase3_guided_vs_grad.md)
 - [Phase 2 多超周期训练和留出集验证](./optimizer_phase2_report.md)
