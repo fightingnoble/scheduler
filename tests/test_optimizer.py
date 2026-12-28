@@ -26,7 +26,7 @@ except ModuleNotFoundError as exc:
 else:
     from modeling.optimizer.dag_flow import DAGCompletionTransform, build_dag_completion_flow
     from modeling.optimizer.delta_ver import (SchedulingBayesNet, _assignment_matrix,
-                                              legalize_partition, tardiness_loss, workload_debt_loss)
+                                              legalize_partition, miss_prob_loss, tardiness_loss, workload_debt_loss)
     from modeling.optimizer.dist_custom import TruncatedNormal
     from modeling.optimizer.ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
                                         update_remaining)
@@ -398,6 +398,74 @@ def test_cap_only_preserves_e_init_and_improves_caps() -> None:
     assert sum(result["cap_map"].values()) == net.M
     assert all(isinstance(c, int) and c > 0 for c in result["cap_map"].values())
     assert result["metrics_after"]["miss_rate"] < result["metrics_before"]["miss_rate"]
+
+
+def test_miss_prob_loss_bounded_and_grad() -> None:
+    ddl = torch.tensor([5., 5.], dtype=torch.double)
+    latency = (ddl + ddl.new_tensor([0.5, 50.])).requires_grad_()
+    prob = miss_prob_loss(latency, ddl, tail_weight=0.)
+    assert 0 <= prob <= 1
+    grad, = torch.autograd.grad(prob, latency)
+    assert grad[1].abs() < grad[0].abs()
+    anchored = miss_prob_loss(latency, ddl, tail_weight=0.1)
+    tail_grad, = torch.autograd.grad(anchored, latency)
+    assert torch.isfinite(tail_grad[1]) and tail_grad[1] > grad[1].abs()
+
+    net, inputs = _overloaded_partition()
+    result = net.train_multi_hp(objective="miss_prob", num_epochs=2, exact_inputs=inputs,
+                                n_warm_up=0, num_hp_eval=1, n_drain=0)
+    assert len(result["history"]) == 2 and all(map(math.isfinite, result["history"]))
+
+
+def _independent_ops(caps, ops):
+    import networkx as nx
+
+    graph = nx.DiGraph(M=sum(caps), T_hp=20.)
+    graph.add_node("src", type="src", offset=0., duration=0.)
+    for name, partition, offset, work, ddl in ops:
+        graph.add_node(name, type="op", partition=partition, offset=offset, ert=0.,
+                       flops=work * FLOPS_PER_CORE, ddl=ddl)
+        graph.add_node(name + "_sink", type="sink", offset=offset, ddl=ddl)
+        graph.add_edges_from([("src", name), (name, name + "_sink")])
+    return SchedulingBayesNet(graph, cap_map=dict(enumerate(caps)))
+
+
+def test_local_search_tail_guard_blocks_quarantine() -> None:
+    # Heavy runs until t=4. The lights arrive at t=2 and finish at 5.5 and 7.
+    net = _independent_ops((4, 1), [("heavy", 0, 0., 16., 4.),
+                                    ("A", 0, 2., 6., 3.), ("B", 0, 2., 6., 3.)])
+    options = dict(rounds=1, top_k=4, refit_epochs=0, exact_inputs_seq=[net.sample_inputs(1, seed=0)],
+                   n_warm_up=0, num_hp_eval=1, n_drain=0)
+    free = net.local_search_partition(tail_tol=None, **options)
+    before, after = free["metrics_before"], free["metrics_after"]
+    move = free["search_trace"][0]["chosen_move"]
+    assert free["rounds_accepted"] == 1 and move["kind"] == "move" and move["op"] == "heavy"
+    assert before["miss_rate"] == 2 / 3 and after["miss_rate"] == 1 / 3
+    assert before["worst"] == before["p99"] == 5. and after["worst"] == after["p99"] == 16.
+
+    guarded = net.local_search_partition(tail_tol=0.05, **options)
+    assert guarded["rounds_accepted"] == guarded["moved_ops"] == 0
+    assert guarded["metrics_after"] == before
+    assert guarded["config"]["p99_lim"] == guarded["config"]["worst_lim"] == 5.25
+    entry = guarded["search_trace"][0]
+    assert not entry["accepted"] and entry["rejected_by_guard"] == entry["tested_count"] >= 1
+
+
+def test_local_search_1swap_improves_balanced_bins() -> None:
+    # A single move leaves one bin with at least 11 core-time units for a budget of 10.
+    net = _independent_ops((2, 2), [("H1", 0, 0., 7., 5.), ("H2", 0, 0., 7., 5.),
+                                    ("L1", 1, 0., 2., 5.), ("L2", 1, 0., 2., 5.)])
+    options = dict(rounds=1, top_k=1, refit_epochs=0, exact_inputs_seq=[net.sample_inputs(1, seed=0)],
+                   n_warm_up=0, num_hp_eval=1, n_drain=0)
+    single = net.local_search_partition(**options)
+    assert single["metrics_after"]["miss_rate"] > 0
+    result = net.local_search_partition(top_k_swap=3, **options)
+    entry = result["search_trace"][0]
+    assert entry["tested_count"] == 3 and entry["rejected_by_guard"] == 0  # One move, two disjoint swaps.
+    move = entry["chosen_move"]
+    assert move["kind"] == "swap" and move["delta_g"] < 0 and move["bins"] == [0, 1]
+    assert result["moved_ops"] == 2 and result["cap_map"] == {"0": 2, "1": 2}
+    assert result["metrics_after"]["miss_rate"] == 0.
 
 
 def test_local_search_partition_moves_congested_op() -> None:

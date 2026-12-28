@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import math
 import time
 from typing import Mapping
 
@@ -18,14 +19,17 @@ def local_search_partition(
     n_drain: int = 1, objective: str = "tardiness", beta: float = 2.0,
     mean_weight: float = 0.0, tau: float = 0.5, use_swt_lat: bool = False,
     swt_lat_per_core: float | None = None, exact_inputs_seq=None, verbose: bool = False,
+    tail_tol: float | None = None, top_k_swap: int = 0,
 ) -> dict:
-    """Rank single-operator moves by relaxed gradients and accept strict hard improvements."""
+    """Rank moves and swaps by relaxed gradients and accept strict hard improvements."""
     if refit_mode not in ("cap_only", "cap_e"):
         raise ValueError("refit_mode must be cap_only or cap_e")
     if rounds < 1 or top_k < 1 or refit_epochs < 0:
         raise ValueError("rounds and top_k must be positive and refit_epochs nonnegative")
+    if top_k_swap < 0 or (tail_tol is not None and (tail_tol < 0 or math.isnan(tail_tol))):
+        raise ValueError("top_k_swap and tail_tol must be nonnegative")
     if objective not in OBJECTIVES:
-        raise ValueError("objective must be tardiness, cvar or workload_debt")
+        raise ValueError(f"objective must be one of {OBJECTIVES}")
     t0 = time.perf_counter()
     window = (n_warm_up, num_hp_eval, n_drain)
     validation = (exact_inputs_seq if exact_inputs_seq is not None
@@ -89,6 +93,18 @@ def local_search_partition(
 
     moved_ops = sum(a != b for a, b in zip(cur_labels, orig_labels))
     initial_metrics = best_metrics = evaluate(cur_bins, cur_caps, cur_e)
+    p99_lim = worst_lim = tard_lim = None
+    if tail_tol is not None:
+        ddl_ref = float(net.sink_deadlines.max().item())
+        p99_lim = max(initial_metrics["p99"] * (1.0 + tail_tol), ddl_ref)
+        worst_lim = max(initial_metrics["worst"] * (1.0 + tail_tol), ddl_ref)
+        tard_lim = initial_metrics["mean_tardiness"] * (1.0 + tail_tol) + 1e-9
+
+    def guard_ok(m):
+        return tail_tol is None or (
+            all(math.isfinite(m[k]) for k in ("mean", "p99", "worst", "mean_tardiness"))
+            and m["p99"] <= p99_lim and m["worst"] <= worst_lim and m["mean_tardiness"] <= tard_lim)
+
     best_key = metric_key(best_metrics)
     search_trace = []
     for r in range(1, rounds + 1):
@@ -114,17 +130,39 @@ def local_search_partition(
         if grad is None or not grad.isfinite().all():
             break
         # The source has zero delta, so a negative minimum always changes bins.
-        deltas, dsts = (grad - grad.gather(1, cur_bins[:, None])).min(dim=1)
-        candidates = sorted((delta, i, int(cur_bins[i]), int(dsts[i]))
+        cur_g = grad.gather(1, cur_bins[:, None])
+        deltas, dsts = (grad - cur_g).min(dim=1)
+        candidates = sorted(("move", delta, i, int(cur_bins[i]), int(dsts[i]))
                             for i, delta in enumerate(deltas.tolist()) if delta < 0)[:top_k]
+        if top_k_swap:
+            diff_to_other = grad[:, cur_bins] - cur_g
+            swap_delta = diff_to_other + diff_to_other.T
+            rows, cols = ((cur_bins[:, None] != cur_bins) & (swap_delta < 0)).triu(1).nonzero(as_tuple=True)
+            used = set()
+            for delta, i, j in sorted(zip(swap_delta[rows, cols].tolist(), rows.tolist(), cols.tolist())):
+                if i not in used and j not in used:
+                    candidates.append(("swap", delta, i, j))
+                    used.update((i, j))
+                    if len(used) == 2 * top_k_swap:
+                        break
         best_cand = None
-        for idx, (delta, i, src, dst) in enumerate(candidates):
+        entry = dict(round=r, accepted=False, tested_count=len(candidates),
+                     rejected_by_guard=0, metrics_before=best_metrics)
+        for idx, (kind, delta, i, *targets) in enumerate(candidates):
             labels = cur_labels.copy()
-            labels[i] = cur_keys[dst]
             bins = cur_bins.clone()
-            bins[i] = dst
             keys, caps = cur_keys.copy(), cur_caps.copy()
-            if cur_keys[src] not in labels:
+            if kind == "swap":
+                j, = targets
+                labels[i], labels[j] = labels[j], labels[i]
+                bins[[i, j]] = bins[[j, i]]
+                move = dict(kind=kind, ops=[net.op_nodes[i], net.op_nodes[j]],
+                            bins=[cur_labels[i], cur_labels[j]], delta_g=delta)
+            else:
+                src, dst = targets
+                labels[i], bins[i] = cur_keys[dst], dst
+                move = dict(kind=kind, op=net.op_nodes[i], src=cur_keys[src], dst=cur_keys[dst], delta_g=delta)
+            if kind == "move" and cur_labels[i] not in labels:
                 occupied = set(labels)
                 keys = [k for k in cur_keys if k in occupied]
                 compact, caps = legalize_partition(F.one_hot(bins, P).to(net.dtype), caps_t, net.M)
@@ -133,7 +171,8 @@ def local_search_partition(
             metrics, e, source = evaluate(bins, caps, cur_e), cur_e, "direct"
             if refit_epochs:
                 fitted = refit(labels, keys, caps, cur_e, seed + r * 100 + idx)
-                if metric_key(fitted["metrics_after"]) < metric_key(metrics):
+                fitted_m = fitted["metrics_after"]
+                if guard_ok(fitted_m) and (not guard_ok(metrics) or metric_key(fitted_m) < metric_key(metrics)):
                     metrics, e, source = fitted["metrics_after"], deadlines(fitted), "refit"
                     # A capacity/deadline refit can compact other previously idle bins.
                     keys = [int(k) for k in fitted["cap_map"]]
@@ -141,17 +180,18 @@ def local_search_partition(
                     bins = bin_indices(labels, keys)
 
             key = metric_key(metrics)
-            if best_cand is None or key < best_cand[0]:
-                move = dict(op=net.op_nodes[i], src=cur_keys[src], dst=cur_keys[dst], delta_g=delta)
+            if not guard_ok(metrics):
+                entry["rejected_by_guard"] += 1
+            elif best_cand is None or key < best_cand[0]:
                 best_cand = (key, move, source, metrics, (labels, keys, bins, caps, e))
 
+        if candidates:
+            search_trace.append(entry)
         if best_cand is None:
             break
         key, move, source, metrics, best_state = best_cand
         accepted = key < best_key
-        entry = dict(round=r, accepted=accepted, tested_count=len(candidates),
-                     metrics_before=best_metrics, source=source)
-        search_trace.append(entry)
+        entry.update(accepted=accepted, source=source)
         if verbose:
             print(f"round={r} tested={len(candidates)} accepted={accepted} move={move}")
         if not accepted:
@@ -174,6 +214,7 @@ def local_search_partition(
         "config": dict(graph_path=net.graph_path, M=net.M, time_scale=net.time_scale,
                        T_hp=net.T_hp / net.time_scale, e_max_mode=net.e_max_mode,
                        rounds=rounds, top_k=top_k, refit_epochs=refit_epochs, refit_lr=refit_lr,
+                       top_k_swap=top_k_swap, tail_tol=tail_tol, p99_lim=p99_lim, worst_lim=worst_lim,
                        refit_mode=refit_mode, seed=seed, batch_size=validation[0]["op_workload"].shape[0],
                        n_warm_up=n_warm_up, num_hp_eval=num_hp_eval, n_drain=n_drain,
                        objective=objective, beta=beta, mean_weight=mean_weight, tau=tau,

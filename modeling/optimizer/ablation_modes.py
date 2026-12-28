@@ -12,7 +12,7 @@ from torch.nn import functional as F
 _single_hp = ContextVar("single_hp", default=None)
 PARAM_MODES = ("e_only", "cap_only", "cap_e", "joint")
 ASSIGN_MODES = ("soft", "det_st", "gumbel_st")
-OBJECTIVES = ("tardiness", "cvar", "workload_debt")
+OBJECTIVES = ("tardiness", "cvar", "workload_debt", "miss_prob")
 
 
 def metric_key(m: Mapping) -> tuple[float, float, float, float]:
@@ -74,6 +74,18 @@ def tardiness_loss(sink_latencies: Tensor, sink_deadlines: Tensor, beta: float =
     return costs.sum(-1).mean()
 
 
+def miss_prob_loss(sink_latencies: Tensor, sink_deadlines: Tensor, beta: float = 2.0,
+                   mean_weight: float = 0.0, tail_weight: float = 0.1) -> Tensor:
+    """Bounded smooth timeout probability plus a small per-sink tardiness tail anchor."""
+    if beta <= 0:
+        raise ValueError("beta must be positive")
+    prob = torch.sigmoid((sink_latencies - sink_deadlines) / beta).mean()
+    if tail_weight:
+        tail = tardiness_loss(sink_latencies, sink_deadlines, beta, mean_weight) / max(1, sink_deadlines.numel())
+        return prob + tail_weight * tail
+    return prob
+
+
 def cvar_loss(sink_latencies: Tensor, sink_deadlines: Tensor, eta: float = 0.95,
               nu: Tensor | None = None) -> Tensor:
     """CVaR of worst signed lateness, with trainable threshold or sample quantile."""
@@ -97,6 +109,8 @@ def compute_multi_hp_loss(rollout, sink_deadlines, objective, beta, mean_weight,
         return workload_debt_loss(snap["remaining"].flatten(1), snap["activated"].flatten(1),
                                   snap["workload"].flatten(1))
     latency = rollout["eval_sink_latencies"].reshape(-1, sink_deadlines.numel())
+    if objective == "miss_prob":
+        return miss_prob_loss(latency, sink_deadlines, beta, mean_weight)
     value = tardiness_loss(latency, sink_deadlines, beta, mean_weight)
     if objective == "cvar" and cvar_weight:
         value = value + cvar_weight * cvar_loss(latency, sink_deadlines, cvar_eta, nu)
@@ -197,7 +211,7 @@ class MultiHPTraining:
                        exact_inputs=None) -> dict:
         """Train on a shared window. A single exact_inputs batch repeats each HP."""
         if objective not in OBJECTIVES:
-            raise ValueError("objective must be tardiness, cvar or workload_debt")
+            raise ValueError(f"objective must be one of {OBJECTIVES}")
         if param_mode not in PARAM_MODES:
             raise ValueError("param_mode must be e_only, cap_only, cap_e or joint")
         if assign_mode not in ASSIGN_MODES:

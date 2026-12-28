@@ -15,7 +15,7 @@ from .ablation_modes import (ASSIGN_MODES as _ASSIGN_MODES, OBJECTIVES as _OBJEC
                              apportion_caps as _apportion_caps, assignment_matrix as _assignment_matrix,
                              MultiHPTraining, PARAM_MODES as _PARAM_MODES, _single_hp,
                              compute_multi_hp_loss, cvar_loss, legalize_partition,
-                             metric_key as _metric_key, tardiness_loss, workload_debt_loss)
+                             metric_key as _metric_key, miss_prob_loss, tardiness_loss, workload_debt_loss)
 from .local_search import local_search_partition as run_local_search_partition
 from .ops import (allocate_hard, allocate_relaxed, predict_completion_duration,
                   update_finish_time, update_remaining)
@@ -351,12 +351,13 @@ class SchedulingBayesNet(SchedulerBase, MultiHPTraining):
         n_drain: int = 1, objective: str = "tardiness", beta: float = 2.0,
         mean_weight: float = 0.0, tau: float = 0.5, use_swt_lat: bool = False,
         swt_lat_per_core: float | None = None, exact_inputs_seq=None, verbose: bool = False,
+        tail_tol: float | None = None, top_k_swap: int = 0,
     ) -> dict:
-        """Rank single-operator moves by relaxed gradients and accept strict hard improvements."""
+        """Rank moves and swaps by relaxed gradients and accept strict hard improvements."""
         return run_local_search_partition(
             self, init_result, rounds, top_k, refit_epochs, refit_lr, refit_mode, batch_size, seed,
             n_warm_up, num_hp_eval, n_drain, objective, beta, mean_weight, tau, use_swt_lat,
-            swt_lat_per_core, exact_inputs_seq, verbose)
+            swt_lat_per_core, exact_inputs_seq, verbose, tail_tol=tail_tol, top_k_swap=top_k_swap)
 
     def export_params(self, path: str | Path, result: dict | None = None) -> None:
         """Write native, offset-relative deadlines suitable for simulator replay."""
@@ -378,6 +379,8 @@ def main() -> None:
     parser.add_argument("--param-mode", choices=_PARAM_MODES, default="e_only")
     parser.add_argument("--local-search-rounds", type=int, default=0)
     parser.add_argument("--local-search-top-k", type=int, default=6)
+    parser.add_argument("--local-search-tail-tol", type=float, default=None)
+    parser.add_argument("--local-search-top-k-swap", type=int, default=0)
     parser.add_argument("--local-search-refit-epochs", type=int, default=15)
     parser.add_argument("--local-search-refit-lr", type=float, default=0.05)
     parser.add_argument("--local-search-refit-mode", choices=["cap_only", "cap_e"])
@@ -421,7 +424,7 @@ def main() -> None:
     window = (args.n_warm_up, args.num_hp_eval, args.n_drain)
     explicit_window = any(value is not None for value in window)
     search = args.local_search_rounds > 0
-    multi = (search or K > 1 or args.objective == "workload_debt" or explicit_window
+    multi = (search or K > 1 or args.objective in ("workload_debt", "miss_prob") or explicit_window
              or args.param_mode != "e_only" or args.use_swt_lat or args.guided_spec is not None)
     if explicit_window:
         window = tuple(default if value is None else value
@@ -468,6 +471,7 @@ def main() -> None:
         default_refit = "cap_only" if args.param_mode == "cap_only" else "cap_e"
         result = net.local_search_partition(
             init_result=result, rounds=args.local_search_rounds, top_k=args.local_search_top_k,
+            tail_tol=args.local_search_tail_tol, top_k_swap=args.local_search_top_k_swap,
             refit_epochs=args.local_search_refit_epochs, refit_lr=args.local_search_refit_lr,
             refit_mode=args.local_search_refit_mode or default_refit, **shared)
     net.export_params(args.out)
